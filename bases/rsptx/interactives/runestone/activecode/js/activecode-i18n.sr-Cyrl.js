@@ -1,4 +1,6 @@
-$.i18n().load({
+import { load } from "../../common/js/rsi18n.js";
+
+load({
     "sr-Cyrl": {
         msg_activecode_load_history: "Учитај историју",
         msg_activecode_audio_tour: "Аудио тура",
@@ -12,6 +14,11 @@ $.i18n().load({
         msg_activecode_show_in_codelens: "Корак по корак",
         msg_activecode_hide_codelens: "Затвори корак по корак",
         msg_activecode_reformat: "Реформат",
+        msg_activecode_reformatted: "Кôд је преформатиран.",
+        msg_activecode_downloaded: "Кôд је преузет.",
+        msg_activecode_running: "Програм се извршава.",
+        msg_activecode_program_output: "Излаз програма: $1",
+        msg_activecode_no_output: "Програм је завршен. Нема излаза.",
 
         msg_sctivecode_parse_error:
             "Синтаксна грешка (parse error) значи да Пајтон не разуме синтаксу у линији кога на коју порука о грешци указује. Типични примери овакве грешке су заборавлјена двотачка код 'if' или 'for' исказа или заборављена запета између аргумената код позива функције",

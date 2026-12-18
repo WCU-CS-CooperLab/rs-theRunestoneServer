@@ -29,421 +29,25 @@
 
  */
 
-import RunestoneBase from "./runestonebase.js";
-import { marked } from "marked";
-
-var rb = new RunestoneBase();
-
+// Page setup for every Runestone page: login state, navbar, the progress bar,
+// the reading-assignment banner, donation appeals, and the signal that lets
+// components load. The pieces live in their own modules; this one wires them
+// to the page's lifecycle events.
 //
-// Page decoration functions
-//
-/*
-Maybe something like this at the top:
-
-Active assignment: [Ch 15 reading]      [Exit assignment link]
-On page (3 of 7) [Select input showing current page, can select others] 
-Becoming this if not on a page in assignment
-
-Active assignment: [Ch 15 reading]      [Exit assignment link]
-This page is not part of that assignment. Select a page to return to it:
-[Select input]
-*/
-function addReadingList() {
-    let assignment_info_string = localStorage.getItem(`currentAssignmentInfo_${eBookConfig.course}`)
-
-    if (assignment_info_string && eBookConfig.readings) {
-        var top, bottom, active, page_name, exit_link, fst, snd, new_pos, path_parts, new_pos_link;
-        var assignment_info = JSON.parse(assignment_info_string);
-        let assignment_id = assignment_info.id;
-        let assignment_name = assignment_info.name;
-        let reading_names = assignment_info.readingNames;
-
-        active = document.createElement("div");
-        active.textContent = "Active assignment: "
-
-        page_name = document.createElement("a");
-        page_name.textContent = assignment_name;
-        page_name.href = `/assignment/student/doAssignment?assignment_id=${assignment_id}`;
-
-        active.append(page_name);
-
-        exit_link = document.createElement("a");
-        exit_link.textContent = " Exit Assignment";
-        exit_link.href = window.location.pathname;
-
-        exit_link.addEventListener('click', function (event) {
-            localStorage.removeItem(`currentAssignmentInfo_${eBookConfig.course}`);
-        });
-
-        //active.append(exit_link)
-
-        let cur_path_parts = window.location.pathname.split("/");
-        let name =
-            cur_path_parts[cur_path_parts.length - 2] +
-            "/" +
-            cur_path_parts[cur_path_parts.length - 1];
-        // if body has pretext class, then strip the leading path parts from each of the strings in eBookConfig.readings
-        let body = document.getElementsByTagName("body")[0];
-        let ptxbook = false;
-        let endLop = 2;
-        if (body.classList.contains("pretext")) {
-            ptxbook = true;
-            eBookConfig.readings = eBookConfig.readings.map(r => r.split("/").pop());
-            name = name.split("/").pop();
-            endLop = 1;
-        }
-
-        let position = eBookConfig.readings.indexOf(name);
-        let num_readings = eBookConfig.readings.length;
-        // get prev name
-        if (position > 0) {
-            new_pos = eBookConfig.readings[position - 1];
-            path_parts = cur_path_parts.slice(0, cur_path_parts.length - endLop);
-            path_parts.push(new_pos);
-            new_pos_link = path_parts.join("/");
-            fst = active.cloneNode(true);
-            let txt = document.createElement("p");
-            txt.textContent = `Page ${position + 1} of ${num_readings}, `;
-            var fst_lnk = document.createElement("a");
-            //fst_lnk.className = "btn btn-lg reading-navigation prev-reading";
-            fst_lnk.href = new_pos_link;
-            fst_lnk.textContent = `Back to page ${position
-                } of ${num_readings}: ${reading_names[position - 1]}.`;
-            txt.append(fst_lnk);
-            fst.append(txt);
-
-        } else if (position == 0) {
-            fst = active.cloneNode(true);
-            let txt = document.createElement("p");
-            txt.textContent = `Page 1 of ${num_readings}.`;
-            fst.append(txt);
-        } else {
-            // this isn't a reading page in the assignment, check to see if any
-            // activities on this page are assigned to the current assignment
-            let exerciseOnPage = false;
-            let pageExercises = Object.keys(componentMap);
-            if (pageExercises.length == 0) {
-                pageExercises = document.querySelectorAll("[data-component]");
-                pageExercises = Array.from(pageExercises).map(function (el) {
-                    return el.id;
-                })
-            }
-            for (let ex of pageExercises) {
-                if (assignment_info.questions.includes(ex)) {
-                    exerciseOnPage = true;
-                    break;
-                }
-            }
-            new_pos = eBookConfig.readings[0];
-            path_parts = cur_path_parts.slice(0, cur_path_parts.length - endLop);
-            path_parts.push(new_pos);
-            new_pos_link = path_parts.join("/");
-            fst = active.cloneNode(true);
-            let txt = document.createElement("p");
-            if (exerciseOnPage) {
-                txt.textContent = "This page has activities assigned to the current assignment.";
-            } else {
-                txt.textContent = "Notice: this page is not part of the assignment.";
-            }
-            txt.append(exit_link);
-            fst.append(txt);
-        }
-        if (position == eBookConfig.readings.length - 1) {
-            // no more readings
-            snd = active;
-            let txt = document.createElement("p");
-            txt.textContent = `Page ${num_readings} of ${num_readings}: ${reading_names[position]}`;
-            snd.append(txt);
-        } else if (position >= 0) {
-            // get next name
-            new_pos = eBookConfig.readings[position + 1];
-            path_parts = cur_path_parts.slice(0, cur_path_parts.length - endLop);
-            path_parts.push(new_pos);
-            new_pos_link = path_parts.join("/");
-            snd = active;
-            var snd_lnk = document.createElement("a");
-            //snd_lnk.className = "btn btn-lg reading-navigation next-reading";
-            snd_lnk.href = new_pos_link;
-            snd_lnk.textContent = `Continue to page ${position + 2
-                } of ${num_readings}: ${reading_names[position + 1]}`;
-            let txt = document.createElement("p");
-            txt.append(snd_lnk);
-            snd.append(txt);
-
-        } else {
-            snd = active.cloneNode(true);
-            let txt = document.createElement("p");
-            txt.textContent = "Notice: this page is not part of the assignment. To remove this warning click ";
-            let exit_clone = exit_link.cloneNode(true);
-
-            exit_clone.addEventListener('click', function (event) {
-                localStorage.removeItem(`currentAssignmentInfo_${eBookConfig.course}`);
-            });
-            txt.append(exit_clone);
-            snd.append(txt);
-
-
-        }
-
-        top = document.createElement("div");
-        top.className = "ptx-runestone-container"
-        fst.className = "runestone assignment-nav top-assignment-nav"
-        //top.style.backgroundColor = "var(--componentBgColor)"
-        //top.style.borderColor = "var(--componentBorderColor)"
-        //top.style.borderWidth = "1px"
-        top.append(fst);
-        //top.append(snd);
-
-        bottom = document.createElement("div");
-        bottom.className = "ptx-runestone-container"
-        snd.className = "runestone assignment-nav bottom-assignment-nav"
-        //bottom.style.backgroundColor = "var(--componentBgColor)"
-        //bottom.style.borderColor = "var(--componentBorderColor)"
-        //bottom.style.borderWidth = "1px"
-
-        //bottom.append(active.cloneNode(true));
-        //bottom.append(fst.cloneNode(true));
-        bottom.append(snd);
-
-
-        // check the body tag to see if it has a pretext class (no jquery)
-        if (ptxbook) {
-            //append parts to the header and progress container
-            let content = document.getElementById("ptx-content");
-            if (content) {
-                content.insertBefore(top, content.firstChild);
-            }
-            let pc = document.getElementById("scprogresscontainer");
-            if (pc) {
-                pc.style.marginBottom = "20px";
-                pc.appendChild(bottom);
-            }
-            return;
-        }
-        const mainContent = document.getElementById("main-content");
-        if (mainContent && snd) {
-            mainContent.insertBefore(top, mainContent.firstChild)
-            mainContent.appendChild(bottom);
-
-        }
-    }
-}
-
-function timedRefresh() {
-    var timeoutPeriod = 900000; // 75 minutes
-    let idleTimeoutId;
-
-    function onIdle() {
-        // After timeout period send the user back to the index.  This will force a login
-        // if needed when they want to go to a particular page.  This may not be perfect
-        // but its an easy way to make sure laptop users are properly logged in when they
-        // take quizzes and save stuff.
-        if (location.href.indexOf("index.html") < 0) {
-            console.log("Idle timer - " + location.pathname);
-            location.href =
-                eBookConfig.app +
-                "/default/user/login?_next=" +
-                location.pathname +
-                location.search;
-        }
-    }
-
-    function resetIdleTimer() {
-        if (idleTimeoutId) {
-            clearTimeout(idleTimeoutId);
-        }
-        idleTimeoutId = setTimeout(onIdle, timeoutPeriod);
-    }
-
-    ["mousemove", "keydown", "scroll", "click", "touchstart", "wheel"].forEach(
-        (eventName) => {
-            window.addEventListener(eventName, resetIdleTimer, { passive: true });
-        },
-    );
-
-    resetIdleTimer();
-}
-
-class PageProgressBar {
-    constructor(actDict) {
-        this.possible = 0;
-        this.total = 1;
-        if (actDict && "assignment_spec" in actDict) {
-            this.assignment_spec = actDict.assignment_spec;
-            delete actDict.assignment_spec;
-        }
-        if (actDict && Object.keys(actDict).length > 0) {
-            this.activities = actDict;
-        } else {
-            let activities = { page: 0 };
-            document.querySelectorAll(".runestone").forEach(function (e) {
-                activities[e.firstElementChild.id] = 0;
-            });
-            this.activities = activities;
-        }
-        this.calculateProgress();
-        // Hide the progress bar on the index page.
-        if (
-            window.location.pathname.match(
-                /.*\/(index.html|toctree.html|Exercises.html|search.html)$/i,
-            )
-        ) {
-            const scprogresscontainer = document.getElementById(
-                "scprogresscontainer",
-            );
-            if (scprogresscontainer) scprogresscontainer.style.display = "none";
-        }
-        this.renderProgress();
-    }
-
-    calculateProgress() {
-        for (let k in this.activities) {
-            if (k !== undefined) {
-                this.possible++;
-                if (this.activities[k] > 0) {
-                    this.total++;
-                }
-            }
-        }
-    }
-
-    renderProgress() {
-        let value = 0;
-        const scprogresstotal = document.getElementById("scprogresstotal");
-        if (scprogresstotal) scprogresstotal.textContent = this.total;
-        const scprogressposs = document.getElementById("scprogressposs");
-        if (scprogressposs) scprogressposs.textContent = this.possible;
-        try {
-            value = (100 * this.total) / this.possible;
-        } catch (e) {
-            value = 0;
-        }
-        // Replace #subchapterprogress div with a native <progress> element if not already done
-        let subchapterprogress = document.getElementById("subchapterprogress");
-        if (subchapterprogress && subchapterprogress.tagName !== "PROGRESS") {
-            // Replace the div with a <progress> element
-            const progressElem = document.createElement("progress");
-            progressElem.id = "subchapterprogress";
-            progressElem.max = 100;
-            progressElem.value = value;
-            // Copy over any classes from the old div
-            progressElem.className = subchapterprogress.className;
-            subchapterprogress.replaceWith(progressElem);
-            subchapterprogress = progressElem;
-        } else if (subchapterprogress) {
-            subchapterprogress.max = 100;
-            subchapterprogress.value = value;
-        }
-        if (this.assignment_spec) {
-            // If the user has completed all activities, send the reading score.
-            // This handles the case where there are no activities on the page or
-            //  where the user completed activities on the assignment page and now
-            //  is viewing the reading page.
-            let completeActivities = this.total; // subtract 1 for the page reading which is in total but not an activity
-            let requiredActivities =
-                this.assignment_spec.activities_required || 1;
-            if (this.assignment_spec.activities_required === null) {
-                this.assignment_spec.activities_required = this.possible; // if activities_required is null, then there are none on the page
-            }
-            if (completeActivities >= requiredActivities) {
-                this.sendCompletedReadingScore().then(() => {
-                    console.log("Reading score sent for page");
-                    // wait a tick then mark the page complete
-                    // this is needed to let the progress bar update before marking complete
-                    setTimeout(() => {
-                        let cb = document.getElementById("completionButton");
-                        if (
-                            cb &&
-                            cb.textContent.toLowerCase() === "mark as completed"
-                        ) {
-                            cb.click();
-                        }
-                    }, 500);
-                });
-            }
-        }
-        if (!eBookConfig.isLoggedIn) {
-            const subchapterDiv = document.getElementById("subchapterprogress");
-            if (subchapterDiv) subchapterDiv.classList.add("loggedout");
-        }
-    }
-
-    updateProgress(div_id) {
-        this.activities[div_id]++;
-        // Only update the progress bar on the first interaction with an object.
-        if (this.activities[div_id] === 1) {
-            this.total++;
-            let val = (100 * this.total) / this.possible;
-            const scprogresstotal2 = document.getElementById("scprogresstotal");
-            if (scprogresstotal2) scprogresstotal2.textContent = this.total;
-            const scprogressposs2 = document.getElementById("scprogressposs");
-            if (scprogressposs2) scprogressposs2.textContent = this.possible;
-            let subchapterprogress2 =
-                document.getElementById("subchapterprogress");
-            if (
-                subchapterprogress2 &&
-                subchapterprogress2.tagName === "PROGRESS"
-            ) {
-                subchapterprogress2.value = val;
-            }
-            if (
-                this.assignment_spec &&
-                this.assignment_spec.activities_required !== null &&
-                this.total >= this.assignment_spec.activities_required
-            ) {
-                console.log("Required activities completed");
-                this.sendCompletedReadingScore().then(() => {
-                    console.log("Reading score sent");
-                });
-            }
-            if (
-                val == 100.0 &&
-                (function () {
-                    const cb = document.getElementById("completionButton");
-                    return (
-                        cb &&
-                        cb.textContent &&
-                        cb.textContent.toLowerCase() === "mark as completed"
-                    );
-                })()
-            ) {
-                const cb = document.getElementById("completionButton");
-                if (cb && typeof cb.click === "function") {
-                    cb.click();
-                }
-            }
-        }
-    }
-
-    async sendCompletedReadingScore() {
-        let headers = new Headers({
-            "Content-type": "application/json; charset=utf-8",
-            Accept: "application/json",
-        });
-        let data = { ...this.assignment_spec };
-        let request = new Request(
-            `${eBookConfig.new_server_prefix}/logger/update_reading_score`,
-            {
-                method: "POST",
-                body: JSON.stringify(data),
-                headers: headers,
-            },
-        );
-        try {
-            let response = await fetch(request);
-            if (!response.ok) {
-                console.error(
-                    `Failed to send reading score! ${response.statusText}`,
-                );
-            }
-            data = await response.json();
-        } catch (e) {
-            console.error(`Error sending reading score ${e}`);
-        }
-    }
-}
-
-export var pageProgressTracker = {};
+// ebook-config.js must stay first: it applies the server's eBookConfig values
+// when evaluated, before any other module reads eBookConfig. console-capture.js
+// comes next so it buffers as much of the page's console output as it can.
+import "./ebook-config.js";
+import "./console-capture.js";
+import {
+    courseNotStartedMessage,
+    initPageProgress,
+    isCourseStarted,
+} from "./page-progress.js";
+import { addReadingList } from "./assignment-nav.js";
+import { maybeAddStudyCluesWidget } from "./studyclues.js";
+import { placeAdCopy } from "./donation-ads.js";
+import { buildUserMenu } from "./user-menu.js";
 
 function getCookie(name) {
     const value = `; ${document.cookie}`;
@@ -451,498 +55,140 @@ function getCookie(name) {
     if (parts.length === 2) return parts.pop().split(";").shift();
 }
 
-let studyCluesConversationId = -1;
-
-function appendStudyCluesMessage(messagesEl, role, text, isHtml = false) {
-    const bubble = document.createElement("div");
-    bubble.className = `studyclues-message ${role}`;
-    if (isHtml) {
-        bubble.innerHTML = text;
-    } else {
-        bubble.textContent = text;
-    }
-    messagesEl.appendChild(bubble);
-    messagesEl.scrollTop = messagesEl.scrollHeight;
-}
-
-function createStudyCluesWidget() {
-    if (document.getElementById("studyclues-fab")) {
-        return;
-    }
-
-    const style = document.createElement("style");
-    style.textContent = `
-        #studyclues-fab {
-            position: fixed;
-            right: 24px;
-            bottom: 24px;
-            z-index: 9999;
-            border: none;
-            border-radius: 9999px;
-            padding: 12px 18px;
-            font-size: 14px;
-            font-weight: 600;
-            cursor: pointer;
-            color: #fff;
-            background: #2563eb;
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
-        }
-
-        #studyclues-chat {
-            position: fixed;
-            right: 24px;
-            bottom: 78px;
-            z-index: 9999;
-            width: min(420px, calc(100vw - 32px));
-            height: min(520px, calc(100vh - 120px));
-            background: #fff;
-            border: 1px solid #d1d5db;
-            border-radius: 12px;
-            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.25);
-            display: none;
-            flex-direction: column;
-            overflow: hidden;
-        }
-
-        #studyclues-chat.open {
-            display: flex;
-        }
-
-        .studyclues-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 10px 12px;
-            border-bottom: 1px solid #e5e7eb;
-            font-weight: 600;
-            background: #f9fafb;
-        }
-
-        .studyclues-close {
-            border: none;
-            background: transparent;
-            cursor: pointer;
-            font-size: 16px;
-            line-height: 1;
-        }
-
-        .studyclues-coach-toggle {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            font-size: 12px;
-            font-weight: 500;
-            color: #4b5563;
-        }
-
-        .studyclues-coach-toggle input[type="checkbox"] {
-            appearance: none;
-            -webkit-appearance: none;
-            width: 32px;
-            height: 18px;
-            border-radius: 9999px;
-            background: #d1d5db;
-            cursor: pointer;
-            position: relative;
-            transition: background 0.2s;
-            flex-shrink: 0;
-        }
-
-        .studyclues-coach-toggle input[type="checkbox"]::after {
-            content: "";
-            position: absolute;
-            top: 2px;
-            left: 2px;
-            width: 14px;
-            height: 14px;
-            border-radius: 50%;
-            background: #fff;
-            transition: transform 0.2s;
-        }
-
-        .studyclues-coach-toggle input[type="checkbox"]:checked {
-            background: #2563eb;
-        }
-
-        .studyclues-coach-toggle input[type="checkbox"]:checked::after {
-            transform: translateX(14px);
-        }
-
-        .studyclues-messages {
-            flex: 1;
-            overflow-y: auto;
-            padding: 12px;
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-            background: #f8fafc;
-        }
-
-        .studyclues-message {
-            max-width: 85%;
-            padding: 10px 12px;
-            border-radius: 10px;
-            white-space: pre-wrap;
-            word-break: break-word;
-            font-size: 14px;
-            line-height: 1.4;
-        }
-
-        .studyclues-message.user {
-            margin-left: auto;
-            background: #dbeafe;
-            border: 1px solid #bfdbfe;
-        }
-
-        .studyclues-message.assistant {
-            margin-right: auto;
-            background: #fff;
-            border: 1px solid #e5e7eb;
-        }
-
-        .studyclues-message.studyclues-loading {
-            color: #6b7280;
-            font-style: italic;
-        }
-
-        .studyclues-spinner {
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-        }
-
-        .studyclues-spinner-dot {
-            width: 6px;
-            height: 6px;
-            border-radius: 50%;
-            background: #6b7280;
-            opacity: 0.35;
-            animation: studyclues-dot-pulse 1s infinite ease-in-out;
-        }
-
-        .studyclues-spinner-dot:nth-child(2) {
-            animation-delay: 0.15s;
-        }
-
-        .studyclues-spinner-dot:nth-child(3) {
-            animation-delay: 0.3s;
-        }
-
-        @keyframes studyclues-dot-pulse {
-            0%,
-            80%,
-            100% {
-                opacity: 0.35;
-                transform: scale(1);
-            }
-            40% {
-                opacity: 1;
-                transform: scale(1.2);
-            }
-        }
-
-        .studyclues-inputbar {
-            display: flex;
-            gap: 8px;
-            padding: 10px;
-            border-top: 1px solid #e5e7eb;
-            background: #fff;
-        }
-
-        .studyclues-inputbar input {
-            flex: 1;
-            min-width: 0;
-            border: 1px solid #d1d5db;
-            border-radius: 8px;
-            padding: 8px 10px;
-            font-size: 14px;
-        }
-
-        .studyclues-inputbar button {
-            border: none;
-            border-radius: 8px;
-            padding: 8px 12px;
-            cursor: pointer;
-            color: #fff;
-            background: #2563eb;
-            font-weight: 600;
-        }
-    `;
-    document.head.appendChild(style);
-
-    const button = document.createElement("button");
-    button.id = "studyclues-fab";
-    button.textContent = "StudyClues Chat";
-
-    const chat = document.createElement("div");
-    chat.id = "studyclues-chat";
-    chat.innerHTML = `
-        <div class="studyclues-header">
-            <span>StudyClues</span>
-            <label class="studyclues-coach-toggle">
-                <input type="checkbox" id="studyclues-coach-mode" checked />
-                Coach Mode
-            </label>
-            <button class="studyclues-close" aria-label="Close chat">✕</button>
-        </div>
-        <div class="studyclues-messages"></div>
-        <div class="studyclues-inputbar">
-            <input type="text" placeholder="Ask a question about this course..." />
-            <button type="button">Send</button>
-        </div>
-    `;
-
-    document.body.appendChild(button);
-    document.body.appendChild(chat);
-
-    const closeBtn = chat.querySelector(".studyclues-close");
-    const messagesEl = chat.querySelector(".studyclues-messages");
-    const inputEl = chat.querySelector(".studyclues-inputbar input");
-    const sendBtn = chat.querySelector(".studyclues-inputbar button");
-    const coachToggle = chat.querySelector("#studyclues-coach-mode");
-
-    let coachMode = coachToggle.checked;
-    coachToggle.addEventListener("change", () => {
-        coachMode = coachToggle.checked;
-    });
-
-    const toggleChat = () => {
-        chat.classList.toggle("open");
-        if (chat.classList.contains("open")) {
-            inputEl.focus();
-        }
-    };
-
-    const sendMessage = async () => {
-        let query = inputEl.value.trim();
-        if (!query) {
-            return;
-        }
-        var sectionInfo = "";
-        // find the section title on the page to include in the initial query
-        if (document.querySelector("body.pretext")) {
-            let section = document.querySelector('section.section');
-            let sectionTitle = section.querySelector('span.title').innerText;
-            let sectionNumber = section.querySelector('span.codenumber').innerText;
-            sectionInfo = `${sectionNumber} ${sectionTitle}`;
-        } else {
-            let sectionSpan = document.querySelector("span.section-number");
-            if (sectionSpan) {
-                sectionInfo = sectionSpan.parentElement.innerText.trim();
-            }
-        }
-        if (studyCluesConversationId === -1) {
-            if (sectionInfo) {
-                query = `Regarding section "${sectionInfo}": ${query}`;
-            } 
-        }
-        rb.logBookEvent({ event: "studyclues_query", act: `query: ${query}`, div_id: `${sectionInfo}` });
-        appendStudyCluesMessage(messagesEl, "user", query); // todo: make this conditional on being a book page and on the book being one of the supported books
-        inputEl.value = "";
-        sendBtn.disabled = true;
-
-        const loadingBubble = document.createElement("div");
-        loadingBubble.className =
-            "studyclues-message assistant studyclues-loading";
-        loadingBubble.innerHTML =
-            'Thinking <span class="studyclues-spinner"><span class="studyclues-spinner-dot"></span><span class="studyclues-spinner-dot"></span><span class="studyclues-spinner-dot"></span></span>';
-        messagesEl.appendChild(loadingBubble);
-        messagesEl.scrollTop = messagesEl.scrollHeight;
-
-        try {
-            const response = await fetch(
-                `/assignment/student/studyclues_query`,
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                        Accept: "application/json",
-                    },
-                    body: JSON.stringify({
-                        query,
-                        conversation_id: studyCluesConversationId,
-                        coachMode,
-                    }),
-                },
-            );
-
-            if (!response.ok) {
-                throw new Error(`Request failed with status ${response.status}`);
-            }
-
-            const payload = await response.json();
-            const detail = payload?.detail || {};
-            const studycluesResponse = detail?.response || {};
-            const llmResponse = studycluesResponse?.llm_response;
-            const references = studycluesResponse?.references || {};
-
-            if (typeof detail.conversation_id === "number") {
-                studyCluesConversationId = detail.conversation_id;
-            }
-
-            const markdownResponse = (llmResponse || "No response available from StudyClues.").replace(
-                /\[([^\]]+)\]\(([^)]+)\)/g,
-                (match, text, key) => {
-                    const url = references[key]?.content_url;
-                    return url ? `[${text}](${url})` : match;
-                },
-            );
-            const formattedResponse = marked.parse(markdownResponse);
-
-            appendStudyCluesMessage(
-                messagesEl,
-                "assistant",
-                formattedResponse,
-                true,
-            );
-        } catch (err) {
-            appendStudyCluesMessage(
-                messagesEl,
-                "assistant",
-                "Sorry, StudyClues is unavailable right now. Please try again.",
-            );
-            console.error("StudyClues chat error:", err);
-        } finally {
-            loadingBubble.remove();
-            sendBtn.disabled = false;
-            inputEl.focus();
-        }
-    };
-
-    button.addEventListener("click", toggleChat);
-    closeBtn.addEventListener("click", toggleChat);
-    sendBtn.addEventListener("click", sendMessage);
-    inputEl.addEventListener("keydown", (evt) => {
-        if (evt.key === "Enter") {
-            evt.preventDefault();
-            sendMessage();
-        }
-    });
-}
-
-function shouldShowStudyCluesWidget() {
-    if (!(location.pathname.includes("/ns/books/") || location.pathname.includes("doAssignment"))) {
+/** True when the RS_info cookie already records this browser's timezone. */
+function timezoneCookieMatches(data) {
+    let RS_info = getCookie("RS_info");
+    if (!RS_info) {
         return false;
     }
-
-
-    const enabledBasecourses = ["csawesome2", "py4e-int", "thinkcspy", "httlacs", "PTXSB", "cppds2"];
-    const enabledCourses = ["SI201-W26-MW", "SI201-W26-TTh", "DukeCS101SP26", "mcd-csa-schoology", "mcd-csa-canvas", "csawesome2-MOOC", "test_py4e-int_api", "bc_cppds_s26", "Test-py4e-int", "virginiatech_py4e-int_spring26"];
-    const host = window.location.hostname;
-
-    if (host === "localhost") {
-        return enabledBasecourses.includes(eBookConfig.basecourse);
+    try {
+        let cleaned = RS_info.replace(/\\054/g, ","); // handle octal comma encoding
+        let info = JSON.parse(decodeURIComponent(cleaned));
+        info = JSON.parse(decodeURIComponent(info));
+        if (
+            info.timezone === data.timezone &&
+            info.tz_offset === data.timezoneoffset
+        ) {
+            console.log(
+                "Timezone cookie matches, not sending timezone to server",
+            );
+            return true;
+        }
+    } catch (e) {
+        console.error(
+            "Error parsing RS_info cookie, sending timezone to server",
+        );
     }
-
-    if (host === "runestone.academy") {
-        return enabledCourses.includes(eBookConfig.course);
-    }
-
     return false;
 }
 
+/**
+ * Tell the server this browser's timezone, unless the RS_info cookie shows it
+ * already knows. The server answers by setting that cookie.
+ */
+async function syncTimezone() {
+    let data = {
+        timezoneoffset: new Date().getTimezoneOffset() / 60,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    };
+    if (timezoneCookieMatches(data)) {
+        return;
+    }
+    let request = new Request(
+        `${eBookConfig.new_server_prefix}/logger/set_tz_offset`,
+        {
+            method: "POST",
+            body: JSON.stringify(data),
+            headers: new Headers({
+                "Content-type": "application/json; charset=utf-8",
+                Accept: "application/json",
+            }),
+        },
+    );
+    try {
+        let response = await fetch(request);
+        if (!response.ok) {
+            console.error(`Failed to set timezone! ${response.statusText}`);
+        }
+        await response.json();
+    } catch (e) {
+        console.error(`Error setting timezone ${e}`);
+    }
+}
+
+// PTX generated pages may have stale HTML. Forcibly re-render the content
+// of the progress container. Any logic that modifies the progress container
+// should be done after this point, or it will be overwritten.
+function resetProgressContainer() {
+    const scprogresscontainer = document.getElementById("scprogresscontainer");
+    if (scprogresscontainer)
+        scprogresscontainer.innerHTML = `
+            <div id="scprogress-activity-count">
+                You have attempted <span id="scprogresstotal"></span> of
+                <span id="scprogressposs"></span> activities on this page.
+            </div>
+            <div id="subchapterprogress" aria-label="Page progress"></div>
+        `;
+}
+
+function addCourseNotStartedWarning() {
+    const ptxContent = document.getElementById("ptx-content");
+    if (!ptxContent) {
+        return;
+    }
+    const warningContainer = document.createElement("div");
+    warningContainer.className = "ptx-runestone-container";
+    const warningDiv = document.createElement("div");
+    warningDiv.className = "course-not-started-warning alert alert-danger";
+    warningDiv.textContent = courseNotStartedMessage();
+    warningContainer.appendChild(warningDiv);
+    ptxContent.insertBefore(warningContainer, ptxContent.firstChild);
+}
+
+function setupLoggedInPage() {
+    if (!eBookConfig.isInstructor) {
+        document.getElementById("ip_dropdown_link")?.remove();
+        document.getElementById("inst_peer_link")?.remove();
+    }
+    document.dispatchEvent(new Event("runestone:login"));
+    addReadingList();
+    if (!isCourseStarted()) {
+        addCourseNotStartedWarning();
+    }
+    maybeAddStudyCluesWidget();
+    return `username: ${eBookConfig.username}`;
+}
+
+function setupLoggedOutPage() {
+    document.dispatchEvent(new Event("runestone:logout"));
+    let bw = document.getElementById("browsing_warning");
+    if (bw) {
+        bw.innerHTML =
+            "<p class='navbar_message'>Saving and Logging are Disabled</p>";
+    }
+    let aw = document.getElementById("ad_warning");
+    if (aw) {
+        aw.innerHTML =
+            "<p class='navbar_message'>🚫 Log-in to Remove <a href='/admin/legal/ads'>Ads!</a> 🚫 &nbsp;</p>";
+    }
+    return "Not logged in";
+}
+
 async function handlePageSetup() {
-    var mess;
     if (eBookConfig.useRunestoneServices) {
-        let headers = new Headers({
-            "Content-type": "application/json; charset=utf-8",
-            Accept: "application/json",
-        });
-        let data = {
-            timezoneoffset: new Date().getTimezoneOffset() / 60,
-            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        };
-        let RS_info = getCookie("RS_info");
-        var tz_match = false;
-        if (RS_info) {
-            try {
-                let cleaned = RS_info.replace(/\\054/g, ","); // handle octal comma encoding
-                let info = JSON.parse(decodeURIComponent(cleaned));
-                info = JSON.parse(decodeURIComponent(info));
-                if (
-                    info.timezone === data.timezone &&
-                    info.tz_offset === data.timezoneoffset
-                ) {
-                    console.log(
-                        "Timezone cookie matches, not sending timezone to server",
-                    );
-                    tz_match = true;
-                }
-            } catch (e) {
-                console.error(
-                    "Error parsing RS_info cookie, sending timezone to server",
-                );
-            }
-        }
-        if (tz_match === false) {
-            // Set a cookie so we don't have to do this again for a while.
-            let request = new Request(
-                `${eBookConfig.new_server_prefix}/logger/set_tz_offset`,
-                {
-                    method: "POST",
-                    body: JSON.stringify(data),
-                    headers: headers,
-                },
-            );
-            try {
-                let response = await fetch(request);
-                if (!response.ok) {
-                    console.error(
-                        `Failed to set timezone! ${response.statusText}`,
-                    );
-                }
-                data = await response.json();
-            } catch (e) {
-                console.error(`Error setting timezone ${e}`);
-            }
-        }
+        await syncTimezone();
     }
+    resetProgressContainer();
+
     console.log(`This page served by ${eBookConfig.served_by}`);
-    if (eBookConfig.isLoggedIn) {
-        mess = `username: ${eBookConfig.username}`;
-        if (!eBookConfig.isInstructor) {
-            const ipDropdown = document.getElementById("ip_dropdown_link");
-            if (ipDropdown && typeof ipDropdown.remove === "function") {
-                ipDropdown.remove();
-            }
-            const instPeer = document.getElementById("inst_peer_link");
-            if (instPeer && typeof instPeer.remove === "function") {
-                instPeer.remove();
-            }
-        }
-        document.dispatchEvent(new Event("runestone:login"));
-        addReadingList();
-        // Only show the StudyClues widget for certain base courses and when the path includes "/ns/books/".
-        // This is a temporary measure to limit the widget to courses that are known to work well with it and to avoid showing it on non-book pages where it may not be as useful.
-        if (shouldShowStudyCluesWidget()) {
-            createStudyCluesWidget();
-        }
-        // Avoid the timedRefresh on the grading page.
-        if (
-            window.location.pathname.indexOf("/admin/grading") == -1 &&
-            window.location.pathname.indexOf("/peer/") == -1
-        ) {
-            timedRefresh();
-        }
-    } else {
-        mess = "Not logged in";
-        document.dispatchEvent(new Event("runestone:logout"));
-        let bw = document.getElementById("browsing_warning");
-        if (bw) {
-            bw.innerHTML =
-                "<p class='navbar_message'>Saving and Logging are Disabled</p>";
-        }
-        let aw = document.getElementById("ad_warning");
-        if (aw) {
-            aw.innerHTML =
-                "<p class='navbar_message'>🚫 Log-in to Remove <a href='/runestone/default/ads'>Ads!</a> 🚫 &nbsp;</p>";
-        }
-    }
+    const mess = eBookConfig.isLoggedIn
+        ? setupLoggedInPage()
+        : setupLoggedOutPage();
     document.querySelectorAll(".loggedinuser").forEach((el) => {
         el.innerHTML = mess;
     });
 
-    pageProgressTracker = new PageProgressBar(eBookConfig.activities);
+    initPageProgress(eBookConfig.activities);
     notifyRunestoneComponents();
 }
 
@@ -954,37 +200,34 @@ function setupNavbarLoggedIn() {
     const registerLink = document.getElementById("registerlink");
     if (registerLink) registerLink.style.display = "none";
     document.querySelectorAll("li.loginout").forEach((el) => {
-        el.innerHTML =
-            '<a href="' +
-            eBookConfig.app +
-            '/default/user/logout">Log Out</a>';
+        el.innerHTML = '<a href="/admin/auth/logout">Log Out</a>';
     });
 }
 document.addEventListener("runestone:login", setupNavbarLoggedIn);
 
 function setupNavbarLoggedOut() {
-    if (eBookConfig.useRunestoneServices) {
-        console.log("setup navbar for logged out");
-        const registerLink = document.getElementById("registerlink");
-        if (registerLink) registerLink.style.removeProperty("display");
-        const profileLink = document.getElementById("profilelink");
-        if (profileLink) profileLink.style.display = "none";
-        const passwordLink = document.getElementById("passwordlink");
-        if (passwordLink) passwordLink.style.display = "none";
-        const ipDropdown = document.getElementById("ip_dropdown_link");
-        if (ipDropdown) ipDropdown.style.display = "none";
-        const instPeer = document.getElementById("inst_peer_link");
-        if (instPeer) instPeer.style.display = "none";
-        document.querySelectorAll("li.loginout").forEach((el) => {
-            el.innerHTML =
-                '<a href="' +
-                eBookConfig.app +
-                '/default/user/login">Login</a>';
-        });
-        document.querySelectorAll(".footer").forEach((el) => {
-            el.innerHTML = "user not logged in";
-        });
+    if (!eBookConfig.useRunestoneServices) {
+        return;
     }
+    console.log("setup navbar for logged out");
+    const registerLink = document.getElementById("registerlink");
+    if (registerLink) registerLink.style.removeProperty("display");
+    for (const id of [
+        "profilelink",
+        "passwordlink",
+        "ip_dropdown_link",
+        "inst_peer_link",
+    ]) {
+        const el = document.getElementById(id);
+        if (el) el.style.display = "none";
+    }
+    document.querySelectorAll("li.loginout").forEach((el) => {
+        el.innerHTML =
+            '<a href="' + eBookConfig.app + '/default/user/login">Login</a>';
+    });
+    document.querySelectorAll(".footer").forEach((el) => {
+        el.innerHTML = "user not logged in";
+    });
 }
 document.addEventListener("runestone:logout", setupNavbarLoggedOut);
 
@@ -992,19 +235,6 @@ function notifyRunestoneComponents() {
     // Runestone components wait until login process is over to load components because of storage issues. This triggers the `dynamic import machinery`, which then sends the login complete signal when this and all dynamic imports are finished.
     console.log("triggering runestone:pre-login-complete");
     document.dispatchEvent(new Event("runestone:pre-login-complete"));
-}
-
-function placeAdCopy() {
-    if (typeof showAd !== "undefined" && showAd) {
-        let adNum = Math.floor(Math.random() * 2) + 1;
-        let adBlock = document.getElementById(`adcopy_${adNum}`);
-        let rsElements = document.querySelectorAll(".runestone");
-        if (rsElements.length > 0) {
-            let randomIndex = Math.floor(Math.random() * rsElements.length);
-            rsElements[randomIndex].after(adBlock);
-            adBlock.style.display = "block";
-        }
-    }
 }
 
 // initialize stuff
@@ -1021,8 +251,36 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 });
 
-// misc stuff
-// todo:  This could be further distributed but making a video.js file just for one function seems dumb.
+// The user menu is registered on window, so it is built after the page setup
+// listener above (on document) has run.
+window.addEventListener("DOMContentLoaded", buildUserMenu);
+
+// The `mode=browsing` query string has to survive navigation between book
+// pages. It must go before any #anchor: the server ignores everything after
+// the #, like a comment.
+function propagateBrowsingMode() {
+    if (!location.href.includes("mode=browsing")) {
+        return;
+    }
+    let queryString = "?mode=browsing";
+    document.querySelectorAll("a").forEach((link) => {
+        let anchorText = "";
+        if (
+            link.href.includes("books/published") &&
+            !link.href.includes("?mode=browsing")
+        ) {
+            if (link.href.includes("#")) {
+                let aPoint = link.href.indexOf("#");
+                anchorText = link.href.substring(aPoint);
+                link.href = link.href.substring(0, aPoint);
+            }
+            link.href = link.href.includes("?")
+                ? link.href + queryString.replace("?", "&") + anchorText
+                : link.href + queryString + anchorText;
+        }
+    });
+}
+
 window.addEventListener("load", function () {
     // add the video play button overlay image
     document.querySelectorAll(".video-play-overlay").forEach(function (el) {
@@ -1041,55 +299,5 @@ window.addEventListener("load", function () {
             });
         });
 
-    // re-write some urls
-    // This is tricker than it looks and you have to obey the rules for # anchors
-    // The #anchors must come after the query string as the server basically ignores any part
-    // of a url that comes after # - like a comment...
-    if (location.href.includes("mode=browsing")) {
-        let queryString = "?mode=browsing";
-        document.querySelectorAll("a").forEach((link) => {
-            let anchorText = "";
-            if (
-                link.href.includes("books/published") &&
-                !link.href.includes("?mode=browsing")
-            ) {
-                if (link.href.includes("#")) {
-                    let aPoint = link.href.indexOf("#");
-                    anchorText = link.href.substring(aPoint);
-                    link.href = link.href.substring(0, aPoint);
-                }
-                link.href = link.href.includes("?")
-                    ? link.href + queryString.replace("?", "&") + anchorText
-                    : link.href + queryString + anchorText;
-            }
-        });
-    }
+    propagateBrowsingMode();
 });
-
-/**
- * Returns true if the string appears to contain LaTeX math.
- */
-export function looksLikeLatexMath(text) {
-    if (typeof text !== "string") return false;
-
-    // Common LaTeX math delimiters
-    const mathDelimiters = [
-        /\$\$[\s\S]+?\$\$/, // $$ ... $$
-        /\$[^$\n]+?\$/, // $ ... $
-        /\\\[[\s\S]+?\\\]/, // \[ ... \]
-        /\\\([\s\S]+?\\\)/, // \( ... \)
-    ];
-
-    // Common math commands (avoid generic \text or \ref-only cases)
-    const mathCommands =
-        /\\(frac|sqrt|sum|prod|int|lim|sin|cos|tan|log|ln|alpha|beta|gamma|pi|theta|sigma|Delta|cdot|times|leq|geq|neq)\b/;
-
-    // Superscripts/subscripts like x^2 or a_i
-    const superSubScript = /[a-zA-Z0-9]\s*[\^_]\s*\{?.+?\}?/;
-
-    return (
-        mathDelimiters.some((re) => re.test(text)) ||
-        mathCommands.test(text) ||
-        superSubScript.test(text)
-    );
-}

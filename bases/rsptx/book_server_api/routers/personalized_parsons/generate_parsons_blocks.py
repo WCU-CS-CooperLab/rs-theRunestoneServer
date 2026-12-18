@@ -5,7 +5,7 @@ from collections import OrderedDict
 def check_indentation_level(line):
     """Check the indentation level of a line."""
     match = re.match(r"^(\s*)", line)
-    indentation_level = len(match.group(1))
+    indentation_level = len(match.group(1)) if match else 0
     return indentation_level
 
 
@@ -74,20 +74,15 @@ def break_and_indent(text, max_line_length, indent=4):
 
 def split_java_code_into_blocks(java_code):
     """
-    Rule-based criteria to split Java code into Parsons blocks.
-    Aim to not make empty {} into individual blocks.
+    Rule-based criteria to split Java code into Parsons blocks: one statement per block.
+    Aim to not make empty {} into individual blocks -- an opening brace stays attached to
+    the header line above it (e.g. class/method declarations), and a closing brace stays
+    attached to the last statement inside the block it closes.
     """
     lines = java_code.split("\n")
     blocks = []
     i = 0
     n = len(lines)
-
-    def get_indent(line):
-        return len(re.match(r"^(\s*)", line).group(1))
-
-    def is_real_code(line):
-        s = line.strip()
-        return s and s not in ["{", "}"]
 
     def is_open_brace(line):
         return line.strip() == "{"
@@ -103,7 +98,6 @@ def split_java_code_into_blocks(java_code):
             break
 
         block_lines = []
-        base_indent = get_indent(lines[i])
 
         # Add first line to block
         block_lines.append(lines[i])
@@ -114,12 +108,7 @@ def split_java_code_into_blocks(java_code):
             block_lines.append(lines[i])
             i += 1
 
-        # Add all real code lines with same indentation
-        while i < n and get_indent(lines[i]) == base_indent and is_real_code(lines[i]):
-            block_lines.append(lines[i])
-            i += 1
-
-        # If next line is `}`, add it to the last real code block
+        # If next line is `}`, add it to this block
         if i < n and is_close_brace(lines[i]):
             block_lines.append(lines[i])
             i += 1
@@ -431,10 +420,10 @@ def aggregate_code_to_Parsons_block_with_distractor(blocks):
             elif (distractor_indent == "") & (
                 this_indent != current_indent_in_block_stack
             ):
-                # use the first line number of the block as the line sequence number
-                all_Parsons_blocks[block_stack[0][0]] = "".join(
-                    str(block[1]) for block in block_stack
-                )
+                # each accumulated same-indent line becomes its own Parsons block,
+                # keyed by its own position so ordering is preserved
+                for stacked_index, stacked_content in block_stack:
+                    all_Parsons_blocks[stacked_index] = stacked_content
                 block_stack = [(index, block[3])]
                 current_indent_in_block_stack = this_indent
             # distractor_indent != "" means that detected that this is an end of a distractor block stack  or a start of a distractor block stack -- how to distinguish?
@@ -450,7 +439,8 @@ def aggregate_code_to_Parsons_block_with_distractor(blocks):
                 )
                 if count_fixed == 0:
                     # then this is just a start of a distractor block stack, moved what we have stored in the block stack to the all_Parsons_blocks first
-                    all_Parsons_blocks[block_stack[0][0]] = block_stack
+                    for stacked_index, stacked_content in block_stack:
+                        all_Parsons_blocks[stacked_index] = stacked_content
                 # then continue
                 fixed_line_block, distractor_block = extract_distractor_Parsons_block(
                     block_stack
@@ -466,17 +456,17 @@ def aggregate_code_to_Parsons_block_with_distractor(blocks):
 
             if index == len(blocks) - 1:
                 if distractor_indent == "":
-                    # use the first line number of the block as the line sequence number
-                    all_Parsons_blocks[block_stack[0][0]] = "".join(
-                        str(block[1]) for block in block_stack
-                    )
+                    # each accumulated same-indent line becomes its own Parsons block
+                    for stacked_index, stacked_content in block_stack:
+                        all_Parsons_blocks[stacked_index] = stacked_content
                 elif distractor_indent != "":
                     count_fixed = sum(
                         1 for block in block_stack if "#matched-fixed" in block[1]
                     )
                     if count_fixed == 0:
                         # then this is just a start of a distractor block stack, moved what we have stored in the block stack to the all_Parsons_blocks first
-                        all_Parsons_blocks[block_stack[0][0]] = block_stack
+                        for stacked_index, stacked_content in block_stack:
+                            all_Parsons_blocks[stacked_index] = stacked_content
                     # then continue
                     (
                         fixed_line_block,
@@ -502,15 +492,20 @@ def aggregate_code_to_Parsons_block_with_distractor(blocks):
 
 def aggregate_code_to_full_Parsons_block(blocks):
     """
-    Aggregate the code into full Parsons blocks. All code lines with the same indentation level are grouped together.
+    Aggregate the code into full Parsons blocks. Lines nested inside something
+    (indented deeper than the snippet's root level) are grouped together as a
+    single block per contiguous run, since only their placement under the
+    enclosing header matters. Lines at the root level always get their own
+    block, since each one is an independent, reorderable statement.
     1. Function definitions (def) and return statements are treated as separate blocks.
     2. Import statements are grouped together into a single block.
-    3. Other lines with the same indentation level are grouped together.
-    4. If the indentation level changes, a new block is started.
+    3. Root-level lines are never merged with each other.
+    4. Nested lines at the same indentation level are grouped together, until the indentation level changes.
     5. Blank lines are preserved within blocks.
     6. Each block ends with a newline character.
     """
-    current_indent = check_indentation_level(blocks[0])
+    base_indent = check_indentation_level(blocks[0])
+    current_indent = base_indent
     all_Parsons_blocks = []
     Parsons_block = ""
     import_block = ""
@@ -520,18 +515,20 @@ def aggregate_code_to_full_Parsons_block(blocks):
             block += "\n"
 
         this_indent = check_indentation_level(block)
+        stripped_block = block.strip()
+        is_import_line = bool(re.match(r"^(import|from)\b", stripped_block))
 
-        if block.strip().startswith("import"):
+        if is_import_line:
             import_block += block  # add to the import block
             continue  # continue processing without disrupting other logic
 
-        if import_block and not block.strip().startswith("import"):
+        if import_block and not is_import_line:
             all_Parsons_blocks.append(
                 import_block
             )  # add the collected import block at the beginning
             import_block = ""  # reset the import block
 
-        if block.strip().startswith(("def", "return")):
+        if re.match(r"^(def|return)\b", stripped_block):
             if Parsons_block:  # append any current accumulated block
                 all_Parsons_blocks.append(Parsons_block)
             Parsons_block = ""  # reset Parsons block
@@ -539,7 +536,10 @@ def aggregate_code_to_full_Parsons_block(blocks):
                 block
             )  # add the def or return statement as its own block
             current_indent = this_indent
-        elif this_indent == current_indent:
+        elif this_indent == current_indent and this_indent != base_indent:
+            # Only merge lines that are nested inside something (indented deeper
+            # than the snippet's root level) -- sibling statements at the root
+            # level each get their own block, same as def/return already do.
             Parsons_block += block
         else:
             if Parsons_block:  # append current block before resetting

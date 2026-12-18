@@ -1,4 +1,4 @@
-import { useToastContext } from "@components/ui/ToastContext";
+import { notify } from "@components/ui/notify";
 import { assignmentSelectors } from "@store/assignment/assignment.logic";
 import { assignmentExerciseSelectors } from "@store/assignmentExercise/assignmentExercise.logic";
 import {
@@ -17,18 +17,33 @@ export const useExercisesSelector = () => {
   const selectedAssignmentId = useSelector(assignmentSelectors.getSelectedAssignmentId);
   const selectedExercises = useSelector(exercisesSelectors.getSelectedExercises);
   const [removeExercisesPost] = useRemoveAssignmentExercisesMutation();
-  const { showToast } = useToastContext();
   const availableExercises = useSelector(readingsSelectors.getAvailableReadings);
   const exercises = useSelector(assignmentExerciseSelectors.getAssignmentExercises);
 
+  const exercisesForAssignmentId = useSelector(
+    assignmentExerciseSelectors.getExercisesForAssignmentId
+  );
+
   const {
     isLoading: isExercisesLoading,
+    isFetching: isExercisesFetching,
     isError: isExercisesError,
     refetch: refetchExercises
   } = useGetExercisesQuery(selectedAssignmentId ?? 0, {
-    // Skip the query if we don't have an assignment ID
-    skip: !selectedAssignmentId
+    skip: !selectedAssignmentId,
+    refetchOnMountOrArgChange: true
   });
+
+  const isStaleForAssignment = exercisesForAssignmentId !== (selectedAssignmentId ?? null);
+
+  // True only once the exercises in the store belong to this assignment and have
+  // settled. Deep-link resolution depends on it: an empty list on the first render
+  // — before the route's assignment id reaches the store, so the query hasn't even
+  // started — is not evidence that an exercise id is missing.
+  const exercisesReady =
+    selectedAssignmentId != null &&
+    exercisesForAssignmentId === selectedAssignmentId &&
+    !isExercisesFetching;
 
   const assignmentExercises = getExercisesWithoutReadings(exercises);
 
@@ -46,11 +61,9 @@ export const useExercisesSelector = () => {
     const { error } = await removeExercisesPost(idsToRemove);
 
     if (!error) {
-      showToast({
-        severity: "success",
-        summary: "Success",
-        detail: `${idsToRemove.length} exercises successfully removed`
-      });
+      notify.success(
+        `Removed ${idsToRemove.length} ${idsToRemove.length === 1 ? "exercise" : "exercises"}`
+      );
       dispatch(
         exercisesActions.setSelectedExercises(
           selectedExercises.filter((r) => !idsToRemove.includes(r.id))
@@ -59,7 +72,7 @@ export const useExercisesSelector = () => {
     }
   };
 
-  if (isExercisesLoading) {
+  if (isExercisesLoading || (isExercisesFetching && isStaleForAssignment)) {
     return { loading: true, removeExercises };
   }
 
@@ -78,6 +91,7 @@ export const useExercisesSelector = () => {
     assignmentExercises,
     removeExercises,
     chapters,
+    exercisesReady,
     isExercisesLoading,
     isExercisesError: isExercisesError || !selectedAssignmentId,
     refetchExercises

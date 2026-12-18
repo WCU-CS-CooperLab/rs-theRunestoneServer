@@ -13,11 +13,11 @@
 #
 # Standard library
 # ----------------
+import datetime
 import os
 import pathlib
 import logging
 import sys
-import time
 from typing import Optional
 
 # third party
@@ -26,10 +26,9 @@ import aiofiles
 from fastapi import Body, FastAPI, Request, Depends, status
 from fastapi.responses import JSONResponse, RedirectResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 from celery.result import AsyncResult
 import pandas as pd
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 
 # Local App
 # ---------
@@ -45,6 +44,7 @@ from rsptx.author_server_api.worker import (
 )
 from rsptx.auth.session import is_instructor
 from rsptx.db.models import CoursesValidator
+from rsptx.auth.csrf import add_csrf_protection
 from rsptx.exceptions.core import add_exception_handlers
 from rsptx.endpoint_validators import author_role_required
 
@@ -73,7 +73,7 @@ from rsptx.visualization.authorImpact import (
     get_course_graph,
 )
 from rsptx.auth.session import auth_manager
-from rsptx.templates import template_folder
+from rsptx.templates import get_shared_templates, template_folder
 
 logger = logging.getLogger("runestone")
 handler = logging.StreamHandler(sys.stdout)
@@ -88,9 +88,10 @@ app = FastAPI()
 # We need to create a path that will work inside and outside of docker.
 base_dir = pathlib.Path(template_folder)
 app.mount("/static", StaticFiles(directory=base_dir / "staticAssets"), name="static")
-templates = Jinja2Templates(directory=template_folder)
+templates = get_shared_templates()
 
 add_exception_handlers(app)
+add_csrf_protection(app)
 
 
 async def create_book_entry(
@@ -170,6 +171,7 @@ async def home(request: Request, user=Depends(auth_manager)):
         # redirect them back somewhere....
 
     return templates.TemplateResponse(
+        request,
         "author/home.html",
         context={
             "request": request,
@@ -180,22 +182,26 @@ async def home(request: Request, user=Depends(auth_manager)):
     )
 
 
+def file_times(folder: pathlib.Path) -> dict:
+    """Each file in ``folder`` and when it was last written, in UTC.
+
+    Templates show the time with ``course_datetime_tag``, which puts it on the
+    reader's clock; ``/author/dlsAvailable`` sends it as ISO 8601.
+    """
+    if not folder.exists():
+        return {}
+    return {
+        f: datetime.datetime.fromtimestamp(f.stat().st_mtime, datetime.timezone.utc)
+        for f in sorted(folder.iterdir())
+    }
+
+
 @app.get("/author/logfiles")
 async def logfiles(request: Request, user=Depends(auth_manager)):
     if await is_instructor(request):
         lf_path = pathlib.Path("downloads", "logfiles", user.username)
         logger.debug(f"WORKING DIR = {lf_path}")
-        if lf_path.exists():
-            ready_files = {
-                x: str(
-                    time.strftime(
-                        "%Y-%m-%d %H:%M;%S", time.localtime(x.stat().st_mtime)
-                    )
-                )
-                for x in lf_path.iterdir()
-            }
-        else:
-            ready_files = []
+        ready_files = file_times(lf_path)
         course = await fetch_course(user.course_name)
         server_config = os.environ.get("SERVER_CONFIG", "dev")
         if server_config == "production":
@@ -206,6 +212,7 @@ async def logfiles(request: Request, user=Depends(auth_manager)):
             host = ""
         logger.debug(f"{ready_files=}")
         return templates.TemplateResponse(
+            request,
             "author/logfiles.html",
             context=dict(
                 request=request,
@@ -240,7 +247,7 @@ async def dump_assignments(request: Request, course: str, user=Depends(auth_mana
     eng = create_engine(os.environ["DEV_DBURL"])
 
     all_aq_pairs = pd.read_sql_query(
-        f"""
+        text("""
     SELECT assignments.name aname,
            questions.name question,
            assignments.visible,
@@ -250,13 +257,14 @@ async def dump_assignments(request: Request, course: str, user=Depends(auth_mana
     JOIN assignment_questions ON assignment_questions.assignment_id = assignments.id
     JOIN questions ON questions.id = assignment_questions.question_id
     JOIN courses ON assignments.course = courses.id
-    WHERE courses.course_name = '{course}'
-    """,
+    WHERE courses.course_name = :course
+    """),
         eng,
+        params={"course": course},
     )
-    all_aq_pairs.to_csv(
-        f"downloads/logfiles/{user.username}/{course}_assignments.csv", index=False
-    )
+    out_dir = pathlib.Path("downloads", "logfiles", user.username)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    all_aq_pairs.to_csv(out_dir / f"{course}_assignments.csv", index=False)
 
     return JSONResponse({"detail": "success"})
 
@@ -278,6 +286,7 @@ async def impact(request: Request, book: str, user=Depends(auth_manager)):
     chapterHM = get_pv_heatmap(book)
 
     return templates.TemplateResponse(
+        request,
         "author/impact.html",
         context={
             "request": request,
@@ -304,6 +313,7 @@ async def subchapmap(
     info = await fetch_library_book(book)
     chapterHM = get_subchap_heatmap(chapter, book)
     return templates.TemplateResponse(
+        request,
         "author/subchapmap.html",
         context={"request": request, "subchapData": chapterHM, "title": info.title},
     )
@@ -362,8 +372,15 @@ async def editlib(request: Request, book: str, user=Depends(auth_manager)):
         await update_library_book(book_data.id, form.data)
         return RedirectResponse(url="/author/", status_code=status.HTTP_303_SEE_OTHER)
     return templates.TemplateResponse(
+        request,
         "author/editlibrary.html",
-        context=dict(request=request, form=form, book=book, course=course),
+        context=dict(
+            request=request,
+            form=form,
+            book=book,
+            course=course,
+            github_url=book_data.github_url if book_data else None,
+        ),
     )
 
 
@@ -419,6 +436,7 @@ async def anondata(request: Request, book: str, user=Depends(auth_manager)):
         print(f"FORM data = {form.data}")
         # return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
     return templates.TemplateResponse(
+        request,
         "author/anonymize_data.html",
         context=dict(
             request=request,
@@ -436,7 +454,7 @@ async def anondata(request: Request, book: str, user=Depends(auth_manager)):
 @app.get("/author/notauthorized")
 def not_authorized(request: Request):
     return templates.TemplateResponse(
-        "author/notauthorized.html", context={"request": request}
+        request, "author/notauthorized.html", context={"request": request}
     )
 
 
@@ -550,12 +568,18 @@ async def check_downloads(request: Request, kind: str, user=Depends(auth_manager
         kind = "datashop"
     lf_path = pathlib.Path("downloads", kind, user.username)
     logger.debug(f"WORKING DIR = {lf_path}")
-    if lf_path.exists():
-        ready_files = [x.name for x in lf_path.iterdir()]
-    else:
-        ready_files = []
+    times = file_times(lf_path)
 
-    return JSONResponse({"ready_files": ready_files})
+    return JSONResponse(
+        {
+            "ready_files": [f.name for f in times],
+            # When each was last written, so a page can show it and notice
+            # that a file was made again.
+            "modified": {
+                f.name: when.strftime("%Y-%m-%dT%H:%M:%SZ") for f, when in times.items()
+            },
+        }
+    )
 
 
 @app.post("/author/start_extract", status_code=201)

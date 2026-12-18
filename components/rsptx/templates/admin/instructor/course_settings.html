@@ -1,182 +1,30 @@
-{% extends "_base.html" %}
+{% extends "admin/_admin_base.html" %}
 
 {% block title %}
 Course Settings
 {% endblock %}
 
-{% block css %}
-<style>
-    .course-settings {
-        max-width: 800px;
-        margin: 0 auto;
-        padding: 20px;
-    }
-
-    .page-header {
-        text-align: center;
-        margin-bottom: 30px;
-        padding: 20px 0;
-        border-bottom: 2px solid #e0e0e0;
-    }
-
-    .page-header h1 {
-        color: #333;
-        margin: 0;
-        font-size: 2.5em;
-        font-weight: 300;
-    }
-
-    .course-info {
-        background: #f0f7ff;
-        padding: 15px;
-        border-radius: 6px;
-        margin-bottom: 20px;
-        border-left: 4px solid #4a90e2;
-    }
-
-    .course-info h3 {
-        margin: 0 0 5px 0;
-        color: #333;
-    }
-
-    .course-info p {
-        margin: 0;
-        color: #666;
-    }
-
-    .settings-container {
-        background: white;
-        border: 1px solid #e0e0e0;
-        border-radius: 8px;
-        padding: 30px;
-        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-    }
-
-    .settingsbox {
-        margin-bottom: 20px;
-        padding: 15px;
-        background: #f8f9fa;
-        border: 1px solid #e0e0e0;
-        border-radius: 6px;
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-    }
-
-    .settingsbox label {
-        font-weight: 600;
-        color: #333;
-        margin-bottom: 5px;
-    }
-
-    .settingsbox input[type="text"],
-    .settingsbox select {
-        padding: 8px 12px;
-        border: 1px solid #ddd;
-        border-radius: 4px;
-        font-size: 14px;
-        width: 100%;
-        max-width: 300px;
-    }
-
-    .settingsbox input[type="checkbox"] {
-        margin-right: 8px;
-        transform: scale(1.2);
-    }
-
-    .checkbox-container {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
-
-    .checkbox-container label {
-        margin-bottom: 0;
-        cursor: pointer;
-    }
-
-    .setting-description {
-        color: #666;
-        font-size: 12px;
-        margin-top: 4px;
-    }
-
-    .save-btn {
-        background: #4a90e2;
-        color: white;
-        border: none;
-        padding: 12px 24px;
-        border-radius: 6px;
-        font-size: 16px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: all 0.3s ease;
-        margin-top: 20px;
-    }
-
-    .save-btn:hover {
-        background: #357abd;
-        transform: translateY(-1px);
-    }
-
-    .alert {
-        padding: 12px;
-        border-radius: 4px;
-        margin-bottom: 20px;
-        display: none;
-    }
-
-    .alert-success {
-        background: #d4edda;
-        border: 1px solid #c3e6cb;
-        color: #155724;
-    }
-
-    .alert-error {
-        background: #f8d7da;
-        border: 1px solid #f5c6cb;
-        color: #721c24;
-    }
-
-    .back-link {
-        display: inline-block;
-        margin-bottom: 20px;
-        color: #4a90e2;
-        text-decoration: none;
-        font-size: 16px;
-        font-weight: 600;
-        transition: color 0.3s ease;
-    }
-
-    .back-link:hover {
-        color: #357abd;
-    }
-</style>
-{% endblock %}
-
 {% block content %}
-<a href="/admin/instructor/menu" class="back-link">
-    &larr; Back to Instructor Dashboard
-</a>
+<div class="admin-page admin-page--narrow course-settings">
+    <a href="/admin/instructor/menu" class="back-link">Back to Instructor Dashboard</a>
 
-<div class="course-settings">
     <div class="page-header">
         <h1>Course Settings</h1>
     </div>
 
     <div class="course-info">
-        <h3>{{ course.course_name }}</h3>
+        <h2>{{ course.course_name }}</h2>
         <p>Base Course: {{ course.base_course }}</p>
     </div>
 
     <div id="alert-container"></div>
 
-    <div class="settings-container">
+    <div class="panel">
         <form id="courseSettingsForm">
             <div class="settingsbox">
                 <label for="start_date">Term Start Date</label>
                 <input type="text" id="start_date" value="{{ start_date }}" onchange="updateCourse(this, 'new_date')">
-                <div class="setting-description">Set the start date for your course term</div>
+                <div class="setting-description">Set this to the first day students will be able to do work in the course. Student work before this date will not be counted.</div>
             </div>
 
             <div class="settingsbox">
@@ -186,6 +34,20 @@ Course Settings
                     <label for="downloads">Enable ActiveCode Downloads</label>
                 </div>
                 <div class="setting-description">Allow students to download their ActiveCode submissions</div>
+            </div>
+
+            <div class="settingsbox">
+                <label for="ac_autocomplete">ActiveCode Autocomplete</label>
+                <select id="ac_autocomplete" onchange="updateCourse(this,'ac_autocomplete')">
+                    <option value="off" {% if ac_autocomplete=="off" %}selected{% endif %}>Off</option>
+                    <option value="on_request" {% if ac_autocomplete not in ["off", "as_you_type"] %}selected{% endif %}>On request (Ctrl-Space)</option>
+                    <option value="as_you_type" {% if ac_autocomplete=="as_you_type" %}selected{% endif %}>As you type</option>
+                </select>
+                <div class="setting-description">
+                    <em>On request</em> completes words already in the student's code when they press Ctrl-Space.
+                    <em>As you type</em> also suggests the language's keywords and built-in names while students type.
+                    Timed exams never go beyond <em>On request</em>.
+                </div>
             </div>
 
             <div class="settingsbox">
@@ -221,7 +83,26 @@ Course Settings
                         onchange="updateCourse(this,'enable_async_llm_modes')">
                     <label for="async_llm_modes">Enable Async LLM Modes for Peer Instruction</label>
                 </div>
-                <div class="setting-description">Allow per-question LLM chat mode selection in asynchronous peer instruction activities</div>
+                <div class="setting-description">Lets you choose the discussion mode for <em>each question</em> in an asynchronous peer instruction assignment. Every student who opens a question gets the mode you picked for it.</div>
+            </div>
+
+            <div class="settingsbox" id="async_conditions_box"
+                {% if enable_async_llm_modes!="true" %}style="display:none"{% endif %}>
+                <div class="checkbox-container">
+                    <input type="checkbox" id="async_conditions" {% if enable_async_conditions=="true" %}checked{% endif %}
+                        onchange="updateCourse(this,'enable_async_conditions')">
+                    <label for="async_conditions">Randomly Assign Students to Async PI Conditions (research study)</label>
+                </div>
+                <div class="setting-description">For running a study. Adds a per-assignment switch in the assignment builder that randomly splits students between the LLM peer and the saved classmate justifications, one condition each for the whole assignment.</div>
+            </div>
+
+            <div class="settingsbox">
+                <div class="checkbox-container">
+                    <input type="checkbox" id="use_pretext_student_pages" {% if use_pretext_student_pages=="true" %}checked{% endif %}
+                        onchange="updateCourse(this,'use_pretext_student_pages')">
+                    <label for="use_pretext_student_pages">Use PreTeXt based student pages</label>
+                </div>
+                <div class="setting-description">When enabled, student pages can use book-specific template overrides.</div>
             </div>
 
             <div class="settingsbox">
@@ -236,6 +117,30 @@ Course Settings
             </div>
 
             <div class="settingsbox">
+                <div class="checkbox-container">
+                    <input type="checkbox" id="share_assignments" {% if share_assignments=="true" %}checked{% endif %}
+                        onchange="updateCourse(this,'share_assignments')">
+                    <label for="share_assignments">Share This Course's Assignments</label>
+                </div>
+                <div class="setting-description">
+                    Let instructors in other courses find and import your assignments. This covers
+                    <strong>every</strong> assignment in the course, exams included, so leave it off if any
+                    of them should stay private. Importing never copies student work or grades, and the
+                    instructor who imports gets their own hidden copy.
+                </div>
+            </div>
+
+            <div class="settingsbox">
+                <label for="sharing_description">Note for Instructors Importing Your Assignments</label>
+                <textarea id="sharing_description" rows="4" maxlength="1000"
+                    onchange="updateCourse(this, 'sharing_description')">{{ sharing_description }}</textarea>
+                <div class="setting-description">
+                    Shown to instructors browsing your assignments. Use it to describe your problem sets
+                    &mdash; what they cover, how hard they are, anything worth knowing before importing one.
+                </div>
+            </div>
+
+            <div class="settingsbox">
                 <label for="timezone_select">Course Time Zone</label>
                 <select id="timezone_select" onchange="updateCourse(this,'timezone')"></select>
                 <div class="setting-description">
@@ -246,122 +151,13 @@ Course Settings
         </form>
     </div>
 </div>
+{% endblock %}
 
+{% block page_js %}
 <script>
-    // Function to update course settings
-    async function updateCourse(element, setting) {
-        try {
-            let value;
-            if (element.type === 'checkbox') {
-                value = element.checked ? 'true' : 'false';
-            } else {
-                value = element.value;
-            }
-
-            const response = await fetch('/admin/instructor/update_course_setting', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    setting: setting,
-                    value: value
-                })
-            });
-
-            const result = await response.json();
-
-            if (result.success) {
-                showAlert('Setting updated successfully!', 'success');
-            } else {
-                showAlert('Error updating setting: ' + result.message, 'error');
-            }
-        } catch (error) {
-            showAlert('Error updating setting: ' + error.message, 'error');
-        }
-    }
-
-    function showAlert(message, type) {
-        const alertContainer = document.getElementById('alert-container');
-        const alert = document.createElement('div');
-        alert.className = `alert alert-${type}`;
-        alert.textContent = message;
-        alert.style.display = 'block';
-
-        alertContainer.innerHTML = '';
-        alertContainer.appendChild(alert);
-
-        // Auto-hide after 3 seconds
-        setTimeout(() => {
-            alert.style.display = 'none';
-        }, 3000);
-    }
-
-    // Populate timezone selector and set a sensible default
-    (function initTimezoneSelector(){
-        const select = document.getElementById('timezone_select');
-        if (!select) return;
-
-        const courseTz = '{{ course.timezone | default("", true) }}';
-        const browserTz = (Intl && Intl.DateTimeFormat && Intl.DateTimeFormat().resolvedOptions().timeZone) || 'UTC';
-
-        // Build a list of time zones: try supportedValuesOf; fallback to a curated list
-        let tzList = [];
-        try {
-            if (Intl && typeof Intl.supportedValuesOf === 'function') {
-                tzList = Intl.supportedValuesOf('timeZone');
-            }
-        } catch (e) {
-            // ignore and fall back
-        }
-        if (!tzList || tzList.length === 0) {
-            tzList = [
-                'UTC',
-                'America/New_York','America/Chicago','America/Denver','America/Los_Angeles','America/Phoenix',
-                'America/Anchorage','Pacific/Honolulu',
-                'Europe/London','Europe/Paris','Europe/Berlin','Europe/Madrid','Europe/Rome',
-                'Asia/Tokyo','Asia/Seoul','Asia/Shanghai','Asia/Kolkata','Asia/Singapore',
-                'Australia/Sydney','Australia/Melbourne','Pacific/Auckland'
-            ];
-        }
-
-        // Sort for nicer UX
-        tzList = Array.from(new Set(tzList)).sort((a,b)=>a.localeCompare(b));
-
-        // Populate options
-        tzList.forEach(tz => {
-            const opt = document.createElement('option');
-            opt.value = tz;
-            opt.textContent = tz;
-            select.appendChild(opt);
-        });
-
-        // Decide which to select: prefer non-empty course timezone; otherwise browser
-        const initialTz = courseTz && courseTz.trim() !== '' ? courseTz : browserTz;
-        if (![...select.options].some(o => o.value === initialTz)) {
-            // Ensure it's selectable if not in the list
-            const opt = document.createElement('option');
-            opt.value = initialTz;
-            opt.textContent = initialTz;
-            select.appendChild(opt);
-        }
-        select.value = initialTz;
-
-        // Show a hint with the detected browser tz and current course tz
-        const hint = document.getElementById('tz_browser_hint');
-        if (hint) {
-            let msg = `Detected browser time zone: ${browserTz}`;
-            if (courseTz && courseTz.trim() !== '') {
-                msg += ` · Current course time zone: ${courseTz}`;
-            }
-            hint.textContent = msg;
-        }
-
-        // If there is no courseTz, save browserTz automatically
-        if (!courseTz || courseTz.trim() === '') {
-            // Only save if not already set
-            updateCourse(select, 'timezone');
-        }
-    })();
+    window.COURSE_SETTINGS_DATA = {
+        timezone: {{ course.timezone | default("", true) | tojson }}
+    };
 </script>
+<script src="/staticAssets/js/admin/course_settings.js"></script>
 {% endblock %}

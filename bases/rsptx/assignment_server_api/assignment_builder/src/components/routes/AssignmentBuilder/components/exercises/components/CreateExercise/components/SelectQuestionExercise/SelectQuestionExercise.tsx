@@ -18,7 +18,7 @@ import { ABExperimentSettings, QuestionListEditor, ToggleOptionsSettings } from 
 
 const SELECT_QUESTION_STEPS = [
   { label: "Questions" },
-  { label: "Interaction Mode" },
+  { label: "Interaction mode" },
   { label: "Settings" },
   { label: "Preview" }
 ];
@@ -74,6 +74,7 @@ export const SelectQuestionExercise: FC<ExerciseComponentProps> = ({
     formData,
     activeStep,
     isSaving,
+    isDirty,
     updateFormData,
     handleSettingsChange,
     isCurrentStepValid,
@@ -96,8 +97,7 @@ export const SelectQuestionExercise: FC<ExerciseComponentProps> = ({
     onSave: onSave as (data: Partial<CreateExerciseFormType>) => Promise<void>,
     onCancel,
     resetForm,
-    onFormReset,
-    isEdit
+    onFormReset
   });
 
   const { validation, handleNext, handleStepSelect, handleSave, stepsValidity } =
@@ -126,6 +126,7 @@ export const SelectQuestionExercise: FC<ExerciseComponentProps> = ({
 
   const handleQuestionListChange = (questionList: QuestionWithLabel[]) => {
     const labelsRecord: Record<string, string> = {};
+
     questionList.forEach((q) => {
       if (q.label) {
         labelsRecord[q.questionId] = q.label;
@@ -200,13 +201,14 @@ export const SelectQuestionExercise: FC<ExerciseComponentProps> = ({
 
   return (
     <ExerciseLayout
-      title="Select Question Exercise"
+      title="select question exercise"
       exerciseType="selectquestion"
       isEdit={isEdit}
       steps={SELECT_QUESTION_STEPS}
       activeStep={activeStep}
       isCurrentStepValid={isCurrentStepValid}
       isSaving={isSaving}
+      isDirty={isDirty}
       stepsValidity={stepsValidity}
       onCancel={onCancel}
       onBack={goToPrevStep}

@@ -1,11 +1,14 @@
 import { Loader } from "@components/ui/Loader";
+import { Center } from "@mantine/core";
 import { assignmentActions } from "@store/assignment/assignment.logic";
 import {
+  useBulkRemoveAssignmentsMutation,
+  useBulkUpdateAssignmentsMutation,
   useCreateAssignmentMutation,
+  useDuplicateAssignmentMutation,
   useGetAssignmentsQuery,
   useRemoveAssignmentMutation,
-  useUpdateAssignmentMutation,
-  useDuplicateAssignmentMutation
+  useUpdateAssignmentMutation
 } from "@store/assignment/assignment.logic.api";
 import {
   useGetAutoGradeOptionsQuery,
@@ -15,15 +18,22 @@ import {
 } from "@store/dataset/dataset.logic.api";
 import { useGetAvailableReadingsQuery } from "@store/readings/readings.logic.api";
 import sortBy from "lodash/sortBy";
-import { useEffect } from "react";
-import { toast } from "react-hot-toast";
+import { useCallback, useEffect, useState } from "react";
 import { useDispatch } from "react-redux";
 
 import { useSelectedAssignment } from "@/hooks/useSelectedAssignment";
 import { Assignment, CreateAssignmentPayload } from "@/types/assignment";
 
-import { RoutingDebug } from "./components/RoutingDebug";
+import styles from "./AssignmentBuilder.module.css";
+import {
+  saveBulkEnforceDue,
+  saveBulkVisibility,
+  saveEnforceDue,
+  saveVisibility
+} from "./assignmentMutationHandlers";
+import { ErrorState } from "./components/ErrorState/ErrorState";
 import { AssignmentEdit } from "./components/edit/AssignmentEdit";
+import { ImportAssignmentModal } from "./components/importAssignment/ImportAssignmentModal";
 import { AssignmentList } from "./components/list/AssignmentList";
 import { AssignmentWizard } from "./components/wizard/AssignmentWizard";
 import { defaultAssignment } from "./defaultAssignment";
@@ -34,11 +44,14 @@ import { useNameValidation } from "./hooks/useNameValidation";
 
 export const AssignmentBuilder = () => {
   const dispatch = useDispatch();
+  const [importModalVisible, setImportModalVisible] = useState(false);
   const { isLoading, isError, data: assignments = [] } = useGetAssignmentsQuery();
-  const [createAssignment] = useCreateAssignmentMutation();
+  const [createAssignment, { isLoading: isCreating }] = useCreateAssignmentMutation();
   const [updateAssignment] = useUpdateAssignmentMutation();
   const [removeAssignment] = useRemoveAssignmentMutation();
   const [duplicateAssignment] = useDuplicateAssignmentMutation();
+  const [bulkUpdateAssignments] = useBulkUpdateAssignmentsMutation();
+  const [bulkRemoveAssignments] = useBulkRemoveAssignmentsMutation();
 
   // Load all required data
 
@@ -99,42 +112,64 @@ export const AssignmentBuilder = () => {
     reset(defaultAssignment as unknown as Assignment);
   };
 
-  const handleEdit = (assignment: Assignment) => {
-    dispatch(assignmentActions.setSelectedAssignmentId(assignment.id));
-    navigateToEdit(assignment.id.toString(), "basic");
-  };
+  const handleEdit = useCallback(
+    (assignment: Assignment) => {
+      dispatch(assignmentActions.setSelectedAssignmentId(assignment.id));
+      navigateToEdit(assignment.id.toString(), "basic");
+    },
+    [dispatch, navigateToEdit]
+  );
 
-  const handleDuplicate = async (assignment: Assignment) => {
-    await duplicateAssignment(assignment.id);
-  };
+  const handleDuplicate = useCallback(
+    async (assignment: Assignment) => {
+      await duplicateAssignment(assignment.id);
+    },
+    [duplicateAssignment]
+  );
 
+  const handleEnforceDueChange = useCallback(
+    async (assignment: Assignment, enforce_due: boolean) => {
+      await saveEnforceDue(updateAssignment, assignment, enforce_due);
+    },
+    [updateAssignment]
+  );
 
-  const handleEnforceDueChange = async (assignment: Assignment, enforce_due: boolean) => {
-    try {
-      await updateAssignment({
-        ...assignment,
-        enforce_due
-      });
-      toast.success(`Late submissions ${enforce_due ? "not allowed" : "allowed"}`);
-    } catch (error) {
-      toast.error("Failed to update late submission settings");
-    }
-  };
+  const handleVisibilityChange = useCallback(
+    async (
+      assignment: Assignment,
+      data: { visible: boolean; visible_on: string | null; hidden_on: string | null }
+    ) => {
+      await saveVisibility(updateAssignment, assignment, data);
+    },
+    [updateAssignment]
+  );
 
-  const handleVisibilityChange = async (
-    assignment: Assignment,
-    data: { visible: boolean; visible_on: string | null; hidden_on: string | null }
-  ) => {
-    try {
-      await updateAssignment({
-        ...assignment,
-        ...data
-      });
-      toast.success("Visibility updated");
-    } catch (error) {
-      toast.error("Failed to update visibility");
-    }
-  };
+  const handleBulkVisibilityChange = useCallback(
+    async (
+      targets: Assignment[],
+      data: { visible: boolean; visible_on: string | null; hidden_on: string | null }
+    ) => {
+      await saveBulkVisibility(bulkUpdateAssignments, targets, data);
+    },
+    [bulkUpdateAssignments]
+  );
+
+  const handleBulkEnforceDueChange = useCallback(
+    async (targets: Assignment[], enforce_due: boolean) => {
+      await saveBulkEnforceDue(bulkUpdateAssignments, targets, enforce_due);
+    },
+    [bulkUpdateAssignments]
+  );
+
+  const handleBulkRemove = useCallback(
+    async (targets: Assignment[]) => {
+      if (targets.length === 0) {
+        return;
+      }
+      await bulkRemoveAssignments(targets);
+    },
+    [bulkRemoveAssignments]
+  );
 
   const handleWizardComplete = async () => {
     const formValues = getValues();
@@ -152,51 +187,69 @@ export const AssignmentBuilder = () => {
       visible_on: formValues.visible_on || null,
       hidden_on: formValues.hidden_on || null,
       released: true,
-      enforce_due: formValues.enforce_due || false
+      enforce_due: formValues.enforce_due || false,
+      blind_grading: false
     };
-    const response = await createAssignment(payload).unwrap();
-    const createdAssignmentId = response.detail.id;
+    const response = await createAssignment(payload)
+      .unwrap()
+      .catch(() => null);
 
-    navigateToEdit(createdAssignmentId.toString());
-  };
-  const onRemove = async (assignment: Assignment) => {
-    removeAssignment(assignment);
-  };
+    if (!response) {
+      return;
+    }
 
-  if (isLoading) {
+    navigateToEdit(response.detail.id.toString());
+  };
+  const onRemove = useCallback(
+    async (assignment: Assignment) => {
+      removeAssignment(assignment);
+    },
+    [removeAssignment]
+  );
+
+  if (isLoading && mode !== "list") {
     return (
-      <div className="flex center">
+      <Center h="100%">
         <Loader />
-      </div>
+      </Center>
     );
   }
 
   if (isError) {
-    return <div>Error loading assignments!</div>;
+    return <ErrorState title="Couldn't load assignments" message="Refresh the page." />;
   }
 
   return (
-    <div className="root">
-      <RoutingDebug />
+    <div className={styles.root}>
       {mode === "list" && (
         <AssignmentList
           assignments={sortBy(assignments, (x) => x.id)}
+          loading={isLoading}
           globalFilter={globalFilter}
           setGlobalFilter={setGlobalFilter}
           onCreateNew={handleCreateNew}
           onEdit={handleEdit}
           onDuplicate={handleDuplicate}
           onEnforceDueChange={handleEnforceDueChange}
+          onImport={() => setImportModalVisible(true)}
           onVisibilityChange={handleVisibilityChange}
           onRemove={onRemove}
+          onBulkVisibilityChange={handleBulkVisibilityChange}
+          onBulkEnforceDueChange={handleBulkEnforceDueChange}
+          onBulkRemove={handleBulkRemove}
         />
       )}
+      <ImportAssignmentModal
+        visible={importModalVisible}
+        onHide={() => setImportModalVisible(false)}
+      />
       {mode === "create" && (
         <AssignmentWizard
           control={control}
           wizardStep={wizardStep}
           nameError={nameError}
           canProceed={canProceed}
+          isCreating={isCreating}
           onBack={() => {
             if (wizardStep === "visibility") {
               updateWizardStep("type");

@@ -8,10 +8,11 @@ export function useViewModeStorage<TMode extends string>(
   const readInitial = useCallback((): TMode => {
     if (typeof window === "undefined") return defaultMode;
     const stored = window.localStorage.getItem(storageKey);
+
     return stored && (allowedModes as readonly string[]).includes(stored)
       ? (stored as TMode)
       : defaultMode;
-
+    // TODO(eslint): Audit the complete dependency list without changing persisted-mode behavior.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey]);
 
@@ -28,4 +29,3 @@ export function useViewModeStorage<TMode extends string>(
 
   return [mode, setMode];
 }
-

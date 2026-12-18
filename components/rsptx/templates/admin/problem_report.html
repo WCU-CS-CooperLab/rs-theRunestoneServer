@@ -1,0 +1,219 @@
+{% extends "admin/auth/_auth_base.html" %}
+
+{% block title %}Report a Problem — Runestone Academy{% endblock %}
+
+{% block content %}
+<div class="auth-card auth-card--wide">
+    <h1>Report a Problem</h1>
+
+    {% if success %}
+    <div class="alert alert-success">
+        <p><strong>Thank you!</strong> Your report has been filed as an issue on
+        GitHub, where our team tracks and fixes problems. We appreciate you
+        taking the time to help us improve Runestone.</p>
+        {% if issue_url %}
+        <p class="mb-0">
+            <a href="{{ issue_url }}" target="_blank" rel="noopener noreferrer">
+                View and track your report on GitHub
+            </a>
+            {# Not .text-muted: its grey is under 4.5:1 on the green alert. #}
+            <small class="d-block">Opens in a new tab. You can watch
+            the issue there for updates.</small>
+        </p>
+        {% endif %}
+    </div>
+    <div class="auth-links">
+        <a href="{{ submitted.page if submitted.page else '/ns/course/index' }}">Back to your book</a>
+        {% if issues_page_url %}
+        &nbsp;·&nbsp;
+        <a href="{{ issues_page_url }}" target="_blank" rel="noopener noreferrer">All open issues</a>
+        {% endif %}
+    </div>
+    {% else %}
+
+    <p class="text-muted">
+        Found something wrong on a page — a typo, a broken example, an activity
+        that won't run? Tell us about it below. We've filled in what we already
+        know; just describe the problem and hit submit.
+    </p>
+
+    {% if errors %}
+    {# Focused on load so keyboard and screen-reader users hear the errors
+       before anything else; the description's autofocus yields to it. #}
+    <div class="alert alert-danger" id="report_errors" tabindex="-1" autofocus>
+        <ul class="mb-0">
+        {% for e in errors %}<li>{{ e }}</li>{% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    <form method="post" action="/admin/problem/report">
+        <div class="form-row">
+            <div class="form-group col-md-6">
+                <label for="username">Your Username</label>
+                <input type="text" class="form-control" id="username" name="username"
+                       autocomplete="username"
+                       value="{{ submitted.username }}"
+                       {% if submitted.username %}readonly{% endif %}>
+            </div>
+            <div class="form-group col-md-6">
+                <label for="email">Your Email</label>
+                <input type="email" class="form-control" id="email" name="email"
+                       autocomplete="email"
+                       value="{{ submitted.email }}"
+                       {% if submitted.email %}readonly{% endif %}>
+            </div>
+            <div class="form-group col-md-6">
+                <label for="course">Course</label>
+                <input type="text" class="form-control" id="course" name="course"
+                       value="{{ submitted.course }}"
+                       {% if submitted.course %}readonly{% endif %}>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label for="page">Page (where the problem is)</label>
+            <input type="text" class="form-control" id="page" name="page"
+                   placeholder="e.g. the address of the page you were reading"
+                   aria-describedby="page_help"
+                   value="{{ submitted.page }}">
+            <small class="form-text text-muted" id="page_help">Prefilled from the page you came
+                from. Edit it if the problem is somewhere else.</small>
+        </div>
+
+        <div class="form-group">
+            <label for="description">Describe the problem (required)</label>
+            <textarea class="form-control" id="description" name="description" rows="6"
+                      required {% if not errors %}autofocus{% endif %}
+                      placeholder="What did you expect to happen, and what happened instead? Include anything you typed or clicked.  Include the full contents of any popup error messages.  If you know about the Javascript console look for errors there.">{{ submitted.description }}</textarea>
+        </div>
+
+        <!-- Outside the <details> below on purpose: collapsed is its resting
+             state, and a warning nobody expands to see is no warning at all. -->
+        <div class="alert alert-warning" id="console_log_too_long" hidden>
+            The console log is <span id="console_log_over"></span> longer than
+            the "File it on GitHub as me" link can carry. We'll include the most
+            recent messages plus any errors and warnings; if you need the rest,
+            open the console log below, copy it, and paste it into the issue
+            once GitHub opens.
+        </div>
+        <!-- The warning above appears and disappears as the description is
+             typed.  This region announces only those transitions; making the
+             warning itself live would re-read it at every size change. -->
+        <div class="sr-only" id="console_log_announce" role="status"></div>
+
+        <details class="form-group" id="console_log_group" hidden>
+            <summary id="console_log_summary">Browser console log (collected automatically)<span id="console_log_size"></span></summary>
+            <small class="form-text text-muted" id="console_log_help">Recent console messages and
+                errors from your browser. They help us diagnose the problem, but
+                you're welcome to review, edit, or clear this before submitting.</small>
+            <textarea class="form-control mt-2" id="console_log" name="console_log" rows="8"
+                      aria-labelledby="console_log_summary"
+                      aria-describedby="console_log_help"
+                      placeholder="(no console output was captured)">{{ submitted.console_log }}</textarea>
+        </details>
+
+        <div class="form-group">
+            <button type="submit" class="btn btn-rs-primary">Submit Report</button>
+            <button type="submit" class="btn btn-rs-secondary mt-3"
+                    formaction="/admin/problem/report/github" formtarget="_blank"
+                    aria-describedby="github_help">
+                File it on GitHub as me
+            </button>
+            <small class="form-text text-muted" id="github_help">
+                Have a GitHub account? The second button opens GitHub in a new
+                tab with this report already filled in. Because the issue is
+                filed under your own account, you'll be notified when we reply
+                or fix it. Nothing is sent until you press Submit over there.
+            </small>
+        </div>
+    </form>
+    <p class="text-muted small">Note: we may use your username to follow up on the issue via email if necessary.</p>
+
+    <script>
+        // Pull the console log the book page stashed when the user clicked
+        // "Problem Report", drop it into the (hidden) field, and reveal the
+        // field so the reporter can see and edit what will be sent.
+        (function () {
+            try {
+                var key = "rs_console_log";
+                var log = window.sessionStorage.getItem(key);
+                window.sessionStorage.removeItem(key);
+                var field = document.getElementById("console_log");
+                var group = document.getElementById("console_log_group");
+                // Prefer a value the server already round-tripped (e.g. after a
+                // validation error) over a possibly-stale sessionStorage entry.
+                if (field && !field.value && log) {
+                    field.value = log;
+                }
+                if (group && field && field.value) {
+                    group.hidden = false;
+                }
+                // Show how much was captured, and warn when it won't fit in
+                // the prefilled-issue link.  The server measured how much room
+                // the log has left once the rest of the report is encoded; all
+                // we do here is keep that in step with the description as it
+                // is typed, since both share the one URL budget.
+                var size = document.getElementById("console_log_size");
+                var warning = document.getElementById("console_log_too_long");
+                var over = document.getElementById("console_log_over");
+                var announce = document.getElementById("console_log_announce");
+                var wasOver = null;
+                var desc = document.getElementById("description");
+                var budget = {{ log_budget|default(0, true)|int }};
+                var descAtLoad = desc ? desc.value : "";
+
+                // Length after percent-encoding, matching Python's quote_plus:
+                // encodeURIComponent leaves !'()* alone where quote_plus
+                // escapes them, so count those as three characters each.
+                var encodedLen = function (s) {
+                    if (!s) return 0;
+                    return encodeURIComponent(s)
+                        .replace(/%20/g, "+")
+                        .replace(/[!'()*]/g, "%XX").length;
+                };
+
+                var update = function () {
+                    var n = field.value.length;
+                    if (size) {
+                        size.textContent = n
+                            ? " — " + n.toLocaleString() + " characters"
+                            : "";
+                    }
+                    if (!warning) return;
+                    // Anything typed into the description since load comes out
+                    // of the log's share of the URL.
+                    var room = budget - (desc
+                        ? encodedLen(desc.value) - encodedLen(descAtLoad)
+                        : 0);
+                    var excess = encodedLen(field.value) - room;
+                    var isOver = excess > 0;
+                    // Announce only when the warning appears or disappears
+                    // after load. On load it is read in its place on the page.
+                    if (announce && wasOver !== null && isOver !== wasOver) {
+                        announce.textContent = isOver
+                            ? "The console log is now too long for the File it on GitHub as me link. See the warning above the console log."
+                            : "The console log now fits in the File it on GitHub as me link.";
+                    }
+                    wasOver = isOver;
+                    warning.hidden = !isOver;
+                    if (over) {
+                        over.textContent = excess > 0
+                            ? "about " + Math.ceil(excess / 100) * 100 + " characters"
+                            : "";
+                    }
+                };
+
+                if (field) {
+                    update();
+                    field.addEventListener("input", update);
+                    if (desc) desc.addEventListener("input", update);
+                }
+            } catch (e) {
+                /* sessionStorage unavailable; leave the field hidden and empty. */
+            }
+        })();
+    </script>
+    {% endif %}
+</div>
+{% endblock %}

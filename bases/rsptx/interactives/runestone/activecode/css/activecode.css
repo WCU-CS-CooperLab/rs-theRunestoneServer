@@ -72,12 +72,79 @@
 .ac_output {
     margin-top: 10px;
     margin-bottom: -10px;
-    visibility: hidden;
     background-color: inherit;
+}
+
+/* Keep visible output available for navigation without reserving space before
+   the first run. The separate, pre-mounted status announces completed output. */
+.ac_output--collapsed {
+    height: 0;
+    margin-top: 0;
+    margin-bottom: 0;
+    overflow: hidden;
 }
 
 .ac_output pre {
     background-color: var(--ac-out-background);
+}
+
+/* Inline replacement for window.prompt on input().  Lives at the end of the
+   output pane so it reads like a terminal cursor rather than dimming the page
+   and opening at the top of the window. */
+.ac-input-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4em;
+    /* The output pane is overflow:auto, so the field's border and focus ring
+       are clipped if the row sits flush against its bottom edge. */
+    margin: 0.3em 0 0.5em;
+}
+
+.ac-input-prompt {
+    margin: 0;
+    font-family: inherit;
+    font-weight: bold;
+    white-space: pre-wrap;
+}
+
+.ac-input-field {
+    /* sized, not stretched, so Submit stays next to the field; shrinks rather
+       than overflowing on a narrow screen */
+    flex: 0 1 22em;
+    min-width: 6em;
+    font-family: inherit;
+    font-size: inherit;
+    padding: 0.25em 0.4em;
+    border: 1px solid var(--componentBorderColor, #767676);
+    border-radius: 3px;
+    /* pair the background and the text colour: both follow the theme, so the
+       field stays readable in dark mode */
+    background-color: var(--background, #fff);
+    color: var(--bodyFont, #000);
+}
+
+.ac-input-field:focus {
+    outline: 2px solid var(--componentBorderColor, #2b6cb0);
+    outline-offset: 1px;
+}
+
+/* Coloured like the component's other buttons (--codeButtons is themed), so it
+   reads as a button rather than as part of the output in either mode. */
+.ac-input-submit {
+    font-family: inherit;
+    font-size: 0.9em;
+    padding: 0.25em 0.7em;
+    border: 1px solid var(--codeButtonsBorder, #474949);
+    border-radius: 3px;
+    background-color: var(--codeButtons, #474949);
+    color: #ffffff;
+    cursor: pointer;
+}
+
+.ac-input-submit:hover,
+.ac-input-submit:focus {
+    filter: brightness(1.2);
 }
 
 .python_check_results pre,
@@ -137,17 +204,31 @@
     text-align: center;
 }
 
-.CodeMirror {
+.cm-editor {
     border: solid 2px;
     margin-bottom: 10px;
     max-width: 100%;
     min-width: 5em;
     min-height: 100px;
-    /* best way to control height is let CodeMirror-scroll do it */
+    /* best way to control height is let .cm-scroller do it */
     height: auto;
 }
 
-.CodeMirror-scroll {
+/* Editors are user-resizable via the native CSS resize handle; CodeMirror
+ * remeasures itself when its size changes. Once the user drags the handle
+ * the browser sets an explicit height, which overrides height: auto above. */
+.cm-editor.ac-resizable {
+    resize: both;
+    overflow: hidden;
+}
+
+/* changed since the last run */
+.cm-editor.ac-unsaved {
+    border-top-color: #b43232;
+    border-bottom-color: #b43232;
+}
+
+.cm-scroller {
     /* calculated height is designed so editor panel
      * will fit on screen (with space for navbar and
      * controls). user should not have to scroll both
@@ -155,35 +236,24 @@
     max-height: calc(100vh - 180px);
 }
 
-/* decorate locked lines that do not have lock marker */
-.CodeMirror__locked-line .CodeMirror-gutter-wrapper:not(:has(.CodeMirror__gutter-locked-marker)):before {
-    content: " ";
-    display: block;
-    width: 2px;
-    height: 1lh;
-    right: -9px;
-    position: relative;
-    background-color: #888;
-    float: left;
-}
-
-.CodeMirror__gutter-locked-marker {
+/* lock icon on the middle line of a locked region */
+.ac-lock-marker {
     mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' height='16px' viewBox='0 -960 960 960' width='16px' fill='%23currentColor'%3E%3Cpath d='M263.72-96Q234-96 213-117.15T192-168v-384q0-29.7 21.15-50.85Q234.3-624 264-624h24v-96q0-79.68 56.23-135.84 56.22-56.16 136-56.16Q560-912 616-855.84q56 56.16 56 135.84v96h24q29.7 0 50.85 21.15Q768-581.7 768-552v384q0 29.7-21.16 50.85Q725.68-96 695.96-96H263.72Zm.28-72h432v-384H264v384Zm216.21-120Q510-288 531-309.21t21-51Q552-390 530.79-411t-51-21Q450-432 429-410.79t-21 51Q408-330 429.21-309t51 21ZM360-624h240v-96q0-50-35-85t-85-35q-50 0-85 35t-35 85v96Zm-96 456v-384 384Z'/%3E%3C/svg%3E");
     mask-repeat: no-repeat;
     mask-position: center;
     mask-size: 16px 16px;
-    height: 20px;
-    width: 20px;
-    background-color: #000;
+    height: 100%;
+    min-height: 16px;
+    width: 16px;
+    background-color: currentColor;
 }
 
-.CodeMirror__locked-line {
-    background-color: var(--ac-locked-line-bg);
-}
-
-/* keep after locked-line so this has higher priority */
-.CodeMirror__highlight-line {
-    background-color: var(--ac-highlight-line-bg);
+/* bar beside the other lines of a locked region */
+.ac-lock-bar {
+    height: 100%;
+    width: 2px;
+    margin-left: 7px;
+    background-color: #888;
 }
 
 .ac_sql_result {
@@ -279,22 +349,21 @@
 
 /* CodeTailor-related CSS START */
 .scaffolding-container {
-  margin-right: 20px;
-  position: fixed;
-  right: 0px;
-  max-height: 100%;
-  overflow-y: scroll;
-  top: 0px;
-  padding-top: 60px;
-  z-index: 999;
+    margin-right: 20px;
+    position: fixed;
+    right: 0px;
+    max-height: 100%;
+    top: 0px;
+    padding-top: 60px;
+    z-index: 999;
 }
 
 .scaffolding-container .ac_actions {
-  display: none;
+    display: none;
 }
 
 .scaffolding-container.hidden {
-  display: none;
+    display: none;
 }
 
 .parsons-scaffolding {
@@ -306,11 +375,11 @@
     box-shadow: 10px 5px 5px gray;
 }
 
-.scaffolding-loading-prompt.loading{
+.scaffolding-loading-prompt.loading {
     display: block;
 }
 
-.scaffolding-loading-prompt{
+.scaffolding-loading-prompt {
     display: none;
     text-align: center;
     background-color: #ffebae;
@@ -324,14 +393,53 @@
     display: none;
 }
 
+/* CodeTailor: callout under a subgoal-labels help puzzle's instructions */
+.labels-next-steps {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    margin: 4px 30px 12px;
+    padding: 10px 14px;
+    /* theme tokens from common/css/variables.less, so dark mode follows */
+    background-color: var(--parsonsHintBgColor);
+    border: 2px solid var(--parsonsHintBorderColor);
+    border-left-width: 6px;
+    border-radius: 12px;
+    color: var(--parsonsHintColor);
+    font-size: 0.95em;
+    line-height: 1.4;
+}
+
+.labels-next-steps.solved {
+    background-color: var(--parsonsCorrectBgColor);
+    border-color: var(--parsonsCorrectBorderColor);
+    color: var(--bodyFont);
+}
+
+.labels-next-steps .labels-icon {
+    font-size: 1.6em;
+    line-height: 1;
+}
+
+.labels-next-steps .labels-hint {
+    margin: 0;
+}
+
+.labels-next-steps.nudge {
+    background-color: var(--admonition);
+    border-color: var(--parsonsBorderColor);
+    color: var(--bodyFont);
+}
+
 /* open CodeTailor*/
+/* #ED7014 left the white label at 3.03:1; #BC580E keeps the orange at 4.63:1. */
 button.parsons-scaffolding-btn {
-  background-color: #ED7014 !important;
-  color: white !important;
+    background-color: #bc580e !important;
+    color: white !important;
 }
 
 button.reopen-help-btn {
-    background-color: #ED7014 !important;
+    background-color: #bc580e !important;
     color: white !important;
 }
 
@@ -340,7 +448,7 @@ button.reopen-help-btn {
 }
 
 #loading-spinner {
-    border: 4px solid #ED7014;
+    border: 4px solid #ed7014;
     border-top: 4px solid #084887;
     border-bottom: 4px solid #084887;
     border-radius: 50%;
@@ -351,7 +459,11 @@ button.reopen-help-btn {
 }
 
 @keyframes spin {
-    0% { transform: rotate(0deg); }
-    100% { transform: rotate(360deg); }
+    0% {
+        transform: rotate(0deg);
+    }
+    100% {
+        transform: rotate(360deg);
+    }
 }
 /* CodeTailor-related CSS END */

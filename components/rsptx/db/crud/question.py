@@ -1,5 +1,9 @@
-from typing import List, Optional, Tuple, Dict
-from sqlalchemy import select, and_, or_, func, asc, desc, not_, update
+import asyncio
+import re
+import inspect
+from typing import Dict, Iterable, List, Literal, Optional, Set, Tuple
+from sqlalchemy import select, and_, or_, func, asc, desc, not_, update, delete
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
 from ..models import (
@@ -56,6 +60,120 @@ async def fetch_question(
         res = await session.execute(query)
         rslogger.debug(f"{res=}")
         return QuestionValidator.from_orm(res.scalars().first())
+
+
+async def fetch_questions_by_name(
+    names: Iterable[str], basecourse: Optional[str] = None
+) -> Dict[str, QuestionValidator]:
+    """
+    Fetch several questions at once, keyed by their name (div_id).
+
+    Callers that have a list of div_ids -- the grader resolving a page full of
+    ``selectquestion`` wrappers, for instance -- would otherwise issue one
+    query per question.
+
+    ``(base_course, name)`` is the unique pair, so a name can in principle
+    appear in more than one book; when ``basecourse`` is given a row from that
+    book wins, otherwise the first row found is used.
+
+    :param names: the question names (div_ids) to look up
+    :param basecourse: str, the base course to prefer (optional)
+    :return: a mapping of question name to QuestionValidator
+    """
+    wanted = [n for n in set(names) if n]
+    if not wanted:
+        return {}
+
+    query = select(Question).where(Question.name.in_(wanted))
+    async with async_session() as session:
+        res = await session.execute(query)
+        found: Dict[str, QuestionValidator] = {}
+        for q in res.scalars():
+            if q.name in found and (
+                not basecourse or found[q.name].base_course == basecourse
+            ):
+                continue
+            found[q.name] = QuestionValidator.from_orm(q)
+        return found
+
+
+async def fetch_question_by_id(question_id: int) -> Optional[QuestionValidator]:
+    """
+    Fetch a single question row by its primary key ``id``.
+
+    Useful for authorization checks where the caller supplies a question id and
+    we need to confirm which base course the existing row belongs to.
+
+    :param question_id: int, the primary key of the question
+    :return: QuestionValidator if a matching row exists, otherwise None
+    """
+    query = select(Question).where(Question.id == question_id)
+
+    async with async_session() as session:
+        res = await session.execute(query)
+        row = res.scalars().first()
+        if row is None:
+            return None
+        return QuestionValidator.from_orm(row)
+
+
+async def fetch_flagged_questions(base_course: str) -> List[QuestionValidator]:
+    """
+    Fetch every question in a base course that a reader has flagged for
+    editorial review.  Used by the editorial page (``manage_exercises``).
+
+    :param base_course: str, the base course to search
+    :return: List[QuestionValidator], the flagged questions ordered by chapter
+    """
+    query = (
+        select(Question)
+        .where(
+            (Question.base_course == base_course)
+            & (Question.review_flag == True)  # noqa: E712
+        )
+        .order_by(Question.chapter, Question.name)
+    )
+
+    async with async_session() as session:
+        res = await session.execute(query)
+        return [QuestionValidator.from_orm(x) for x in res.scalars().fetchall()]
+
+
+async def fetch_assigned_question_ids(question_ids: Iterable[int]) -> Set[int]:
+    """Return the question ids that are referenced by at least one assignment."""
+    ids = set(question_ids)
+    if not ids:
+        return set()
+
+    query = select(AssignmentQuestion.question_id).where(
+        AssignmentQuestion.question_id.in_(ids)
+    )
+    async with async_session() as session:
+        res = await session.execute(query)
+        return set(res.scalars().all())
+
+
+async def delete_question_by_name(name: str, base_course: str) -> int:
+    """
+    Delete an unassigned question identified by its name (div_id) within a base
+    course. ``(base_course, name)`` is unique, so at most one row is removed.
+
+    :param name: str, the name (div_id) of the question
+    :param base_course: str, the base course the question belongs to
+    :return: int, the number of rows deleted
+    """
+    assigned = (
+        select(AssignmentQuestion.id)
+        .where(AssignmentQuestion.question_id == Question.id)
+        .exists()
+    )
+    stmt = delete(Question).where(
+        (Question.name == name) & (Question.base_course == base_course) & ~assigned
+    )
+
+    async with async_session.begin() as session:
+        res = await session.execute(stmt)
+        return res.rowcount
 
 
 async def count_matching_questions(name: str) -> int:
@@ -213,6 +331,8 @@ async def search_exercises(
             if not filter_data:
                 continue
 
+            if not hasattr(filter_data, "get"):
+                continue
             # Get filter value and mode
             filter_value = filter_data.get("value")
             filter_mode = filter_data.get("matchMode", "contains")
@@ -326,19 +446,37 @@ async def fetch_assignment_question(
 
 async def fetch_assignment_questions(
     assignment_id: int,
-) -> List[Tuple[Question, AssignmentQuestion]]:
+) -> List[Tuple[Question, AssignmentQuestion, Chapter, SubChapter]]:
     """
     Retrieve the AssignmentQuestion entry for the given assignment_name and question_name.
 
     :param assignment_name: str, the name of the assignment
     :param question_name: str, the name (div_id) of the question
-    :return: AssignmentQuestionValidator, the AssignmentQuestionValidator object
+    :return: AssignmentQuestionValidator, AssignmentQuestionValidator, ChapterValidator, SubChapterValidator
+
+    Chapter and SubChapter are outer joined on purpose. A question whose
+    chapter/subchapter labels do not resolve in the toc tables -- an exercise
+    copied from another book, or one filed under a chapter the book no longer
+    has -- is still part of the assignment, and inner joins would silently drop
+    it from every view built on this query. Callers must treat row.Chapter and
+    row.SubChapter as optional.
     """
     query = (
-        select(Question, AssignmentQuestion)
+        select(Question, AssignmentQuestion, Chapter, SubChapter)
         .join(Question, AssignmentQuestion.question_id == Question.id)
+        .outerjoin(
+            Chapter,
+            (Question.chapter == Chapter.chapter_label)
+            & (Question.base_course == Chapter.course_id),
+        )
+        .outerjoin(
+            SubChapter,
+            (Question.subchapter == SubChapter.sub_chapter_label)
+            & (SubChapter.chapter_id == Chapter.id),
+        )
         .where(AssignmentQuestion.assignment_id == assignment_id)
-        .order_by(AssignmentQuestion.sorting_priority)
+        # id breaks ties so questions sharing a priority keep creation order
+        .order_by(AssignmentQuestion.sorting_priority, AssignmentQuestion.id)
     )
 
     async with async_session() as session:
@@ -386,6 +524,33 @@ async def fetch_question_count_per_subchapter(
     return resd
 
 
+async def fetch_question_grades_for(
+    sid: str, course_name: str, qids: Iterable[str]
+) -> Dict[str, QuestionGradeValidator]:
+    """
+    Retrieve a student's QuestionGrade entries for several questions at once.
+
+    :param sid: str, the student id
+    :param course_name: str, the course name
+    :param qids: the question ids (div_ids)
+    :return: a dict mapping div_id to its QuestionGradeValidator; questions
+        with no grade are absent
+    """
+    qids = list(qids)
+    if not qids:
+        return {}
+    query = select(QuestionGrade).where(
+        (QuestionGrade.sid == sid)
+        & (QuestionGrade.course_name == course_name)
+        & (QuestionGrade.div_id.in_(qids))
+    )
+    async with async_session() as session:
+        res = await session.execute(query)
+        return {
+            row.div_id: QuestionGradeValidator.from_orm(row) for row in res.scalars()
+        }
+
+
 async def fetch_question_grade(sid: str, course_name: str, qid: str):
     """
     Retrieve the QuestionGrade entry for the given sid, course_name, and qid.
@@ -411,6 +576,34 @@ async def fetch_question_grade(sid: str, course_name: str, qid: str):
         return QuestionGradeValidator.from_orm(res.scalars().one_or_none())
 
 
+async def fetch_assignment_release_for_div_id(course_id: int, div_id: str):
+    """
+    For the assignment question matching ``div_id`` in the given course, return a row
+    with the assignment's ``released`` flag and the question's ``points``.
+
+    :param course_id: int, the id of the course
+    :param div_id: str, the question name (div_id)
+    :return: a Row with ``released`` and ``points``, or ``None`` if the question is not
+        part of any assignment in the course.
+
+    Used by the activecode "grade report" popup (see the assignment server's
+    ``getassignmentgrade`` endpoint).
+    """
+    query = (
+        select(Assignment.released, AssignmentQuestion.points)
+        .where(
+            (Assignment.course == course_id)
+            & (AssignmentQuestion.assignment_id == Assignment.id)
+            & (AssignmentQuestion.question_id == Question.id)
+            & (Question.name == div_id)
+        )
+        .order_by(Assignment.id)
+    )
+    async with async_session() as session:
+        res = await session.execute(query)
+        return res.first()
+
+
 async def create_question_grade_entry(
     sid: str, course_name: str, qid: str, grade: int
 ) -> QuestionGradeValidator:
@@ -428,9 +621,97 @@ async def create_question_grade_entry(
         async with async_session.begin() as session:
             session.add(new_qg)
     except (IntegrityError, UniqueViolationError) as e:
-        rslogger.error(f"IntegrityError: {e} id = {new_qg.id}")
+        # get the name of the function that called me
+        caller = inspect.stack()[1].function
+        rslogger.error(f"IntegrityError: {e} id = {new_qg.id} called from {caller}")
         return None
     return QuestionGradeValidator.from_orm(new_qg)
+
+
+#: Comments meaning the autograder, not a person, set the score; a blank
+#: comment counts too. Mirrors ``rsptx.grading_helpers.comments`` (importing it
+#: here would be circular), and test_question.py checks that the two agree.
+AUTOGRADER_COMMENTS = ("autograded", "ungraded")
+
+#: How an autograded score meets a row that is already there:
+#: ``first`` keeps the existing score, ``last`` replaces it, and ``best``
+#: replaces it only when the new score is higher, or the old one is above
+#: ``max_score``.
+GradePolicy = Literal["first", "last", "best"]
+
+
+async def upsert_question_grade_entry(
+    sid: str,
+    course_name: str,
+    qid: str,
+    grade: float,
+    policy: GradePolicy,
+    max_score: Optional[float] = None,
+) -> Tuple[Optional[QuestionGradeValidator], bool]:
+    """
+    Store an autograded score for (sid, course_name, qid) in one statement.
+
+    The grader used to look the row up and then insert or update it. Two
+    submissions arriving together both found no row, both inserted, and the
+    second failed on the unique index and lost its score. ``INSERT ... ON
+    CONFLICT`` makes the decision inside the database, so concurrent saves
+    cannot collide.
+
+    A row a person graded by hand is never overwritten, whatever the policy.
+
+    The conflict target is the column list rather than an index name, because
+    production's unique index (``user_divid_course_idx``) is not named the way
+    ``models.py`` names it (``question_grades_key``).
+
+    :return: ``(row, written)``: the row as it stands after the statement, and
+        whether this call wrote it. When ``written`` is False the row holds
+        the score that won: the first answer, a better answer, or a hand grade.
+    """
+    stmt = pg_insert(QuestionGrade).values(
+        sid=sid,
+        course_name=course_name,
+        div_id=qid,
+        score=grade,
+        comment="autograded",
+    )
+    key = [QuestionGrade.sid, QuestionGrade.course_name, QuestionGrade.div_id]
+    if policy == "first":
+        stmt = stmt.on_conflict_do_nothing(index_elements=key)
+    else:
+        autograded = func.coalesce(
+            func.lower(func.trim(QuestionGrade.comment)), ""
+        ).in_(("",) + AUTOGRADER_COMMENTS)
+        allowed = autograded
+        if policy == "best":
+            improves = or_(
+                QuestionGrade.score.is_(None),
+                QuestionGrade.score < stmt.excluded.score,
+            )
+            if max_score is not None:
+                # A stale score above this assignment's maximum is replaced,
+                # not kept as the best; see grade_submission.
+                improves = or_(improves, QuestionGrade.score > max_score)
+            allowed = and_(autograded, improves)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=key,
+            set_={"score": stmt.excluded.score, "comment": stmt.excluded.comment},
+            where=allowed,
+        )
+    stmt = stmt.returning(QuestionGrade)
+
+    async with async_session.begin() as session:
+        res = await session.execute(stmt)
+        row = res.scalars().one_or_none()
+        if row is not None:
+            return QuestionGradeValidator.from_orm(row), True
+        res = await session.execute(
+            select(QuestionGrade).where(
+                (QuestionGrade.sid == sid)
+                & (QuestionGrade.course_name == course_name)
+                & (QuestionGrade.div_id == qid)
+            )
+        )
+        return QuestionGradeValidator.from_orm(res.scalars().one_or_none()), False
 
 
 async def update_question_grade_entry(
@@ -494,6 +775,53 @@ async def create_user_experiment_entry(
     async with async_session.begin() as session:
         session.add(new_ue)
     return UserExperimentValidator.from_orm(new_ue)
+
+
+async def delete_user_experiment_entries(ab: str) -> None:
+    """
+    Delete all UserExperiment entries for the given AB experiment so the
+    experiment can be re-run with fresh group assignments.
+
+    :param ab: str, the name of the AB experiment
+    """
+    stmt = delete(UserExperiment).where(UserExperiment.experiment_id == ab)
+    async with async_session.begin() as session:
+        await session.execute(stmt)
+
+
+async def replace_user_experiment_entries(
+    ab: str, assignments: List[Tuple[str, int]]
+) -> None:
+    """
+    Replace all UserExperiment entries for the given AB experiment in a single
+    call. It will delete any existing assignments then insert the new ones. This
+    keeps re-running the experiment fast and atomic for larger courses.
+
+    :param ab: str, the name of the AB experiment
+    :param assignments: list of (sid, group) tuples to insert
+    """
+    stmt = delete(UserExperiment).where(UserExperiment.experiment_id == ab)
+    async with async_session.begin() as session:
+        await session.execute(stmt)
+        session.add_all(
+            [
+                UserExperiment(sid=sid, exp_group=group, experiment_id=ab)
+                for sid, group in assignments
+            ]
+        )
+
+
+async def fetch_user_experiment_sids(ab: str) -> Set[str]:
+    """
+    Return the sids that have a condition recorded for the given AB experiment.
+
+    :param ab: str, the name of the AB experiment
+    :return: set of sids
+    """
+    query = select(UserExperiment.sid).where(UserExperiment.experiment_id == ab)
+    async with async_session() as session:
+        res = await session.execute(query)
+        return set(res.scalars().all())
 
 
 async def fetch_viewed_questions(sid: str, questionlist: List[str]) -> List[str]:
@@ -567,6 +895,24 @@ async def update_question(question: QuestionValidator) -> QuestionValidator:
     return question
 
 
+def _natural_sort_key(value: Optional[str]) -> List[Tuple[int, object]]:
+    """Key for natural ordering of exercise numbers like "Q3.10.1" or "Exercise 3.1.2".
+
+    Splits the string into alternating text/number chunks so numeric runs compare
+    numerically instead of character-by-character (e.g. "3.2.1" sorts before "3.10.1",
+    where a plain string sort would put "3.10.1" first). Each chunk is tagged with a
+    type flag so chunks of different types never get compared directly, which would
+    otherwise raise a TypeError.
+    """
+    if not value:
+        return [(1, "")]
+    return [
+        (0, int(chunk)) if chunk.isdigit() else (1, chunk.lower())
+        for chunk in re.split(r"(\d+)", value)
+        if chunk
+    ]
+
+
 async def fetch_questions_for_chapter_subchapter(
     base_course: str,
     skipreading: bool = False,
@@ -620,8 +966,10 @@ async def fetch_questions_for_chapter_subchapter(
                 (
                     or_(
                         Question.owner == owner,
+                        # Web2PyBoolean binds False as 'F'. Comparing to the
+                        # string "F" binds 'T' (it is truthy), which listed
+                        # every instructor's private questions.
                         Question.is_private == False,  # noqa: E712
-                        Question.is_private == "F",
                         Question.is_private == None,  # noqa: E711
                         Question.owner == None,  # noqa: E711
                     )
@@ -643,83 +991,118 @@ async def fetch_questions_for_chapter_subchapter(
         f"{base_course=},{skipreading=},{from_source_only=},{pages_only=},{owner=}"
     )
     async with async_session() as session:
-        res = await session.execute(query)
-        rslogger.debug(f"{res=}")
-        # convert the result to a hierarchical json structure using the chapter and subchapter labels
-        questions = {}
-        chapters = {}
+        res = (await session.execute(query)).all()
+    rslogger.debug(f"{len(res)=}")
+    # Building the tree is plain Python over every question in the book, over a
+    # second per call on a busy production host, so it runs in a thread. The rows
+    # are fully loaded and have no lazy relationships, so it never touches the
+    # database.
+    return await asyncio.to_thread(_build_tree, res)
 
-        for row in res:
-            q = QuestionValidator.from_orm(row.Question)
-            c = ChapterValidator.from_orm(row.Chapter)
-            c.chapter_label = f"{c.chapter_label}"
-            sc = SubChapterValidator.from_orm(row.SubChapter)
-            sc.sub_chapter_label = f"{sc.sub_chapter_label}"
-            if c.chapter_label not in questions:
-                questions[c.chapter_label] = {}
-            if c.chapter_label not in chapters:
-                chapters[c.chapter_label] = {**c.dict(), "sub_chapters": {}}
-            if sc.sub_chapter_label not in questions[c.chapter_label]:
-                questions[c.chapter_label][sc.sub_chapter_label] = []
-            if sc.sub_chapter_label not in chapters[c.chapter_label]["sub_chapters"]:
-                chapters[c.chapter_label]["sub_chapters"][sc.sub_chapter_label] = {
-                    **sc.dict(),
-                }
-            del q.timestamp  # Does not convert to json
-            del q.question
-            questions[c.chapter_label][sc.sub_chapter_label].append(q)
 
-        # Now create the hierarchical json structure where the keys are the chapter and subchapter labels
-        # This is the structure that is used by the React TreeTable component
-        def find_page_id(chapter, subchapter):
-            for q in questions[chapter][subchapter]:
-                if q.question_type == "page":
-                    return q.id
-            return None
+def _build_tree(res) -> List[dict]:
+    """The chooser query's rows as the hierarchical structure the builder uses.
 
-        chaps = []
-        for chapter in questions:
-            subs = []
-            for subchapter in questions[chapter]:
-                subs.append(
-                    {
-                        "key": subchapter,
-                        "data": {
-                            "title": chapters[chapter]["sub_chapters"][subchapter][
-                                "sub_chapter_name"
-                            ],
-                            "num": chapters[chapter]["sub_chapters"][subchapter][
-                                "sub_chapter_num"
-                            ],
-                            "chapter": chapter,
-                            "subchapter": subchapter,
-                            "id": find_page_id(chapter, subchapter),
-                            "numQuestions": len(
-                                [
-                                    q
-                                    for q in questions[chapter][subchapter]
-                                    if q.optional != True  # noqa: E712
-                                ]
-                            ),
-                        },
-                        "children": [
-                            {"key": q.name, "data": q.dict()}
-                            for q in questions[chapter][subchapter]
-                        ],
-                    }
-                )
-            chaps.append(
-                {
-                    "key": chapter,
-                    "data": {
-                        "title": chapters[chapter]["chapter_name"],
-                        "num": chapters[chapter]["chapter_num"],
-                    },
-                    "children": subs,
-                }
+    Plain dicts, ready for JSON as they are.
+    """
+    # convert the result to a hierarchical json structure using the chapter and subchapter labels
+    questions = {}
+    chapters = {}
+
+    for row in res:
+        q = QuestionValidator.from_orm(row.Question)
+        c = ChapterValidator.from_orm(row.Chapter)
+        c.chapter_label = f"{c.chapter_label}"
+        sc = SubChapterValidator.from_orm(row.SubChapter)
+        sc.sub_chapter_label = f"{sc.sub_chapter_label}"
+        if c.chapter_label not in questions:
+            questions[c.chapter_label] = {}
+        if c.chapter_label not in chapters:
+            chapters[c.chapter_label] = {**c.dict(), "sub_chapters": {}}
+        if sc.sub_chapter_label not in questions[c.chapter_label]:
+            questions[c.chapter_label][sc.sub_chapter_label] = []
+        if sc.sub_chapter_label not in chapters[c.chapter_label]["sub_chapters"]:
+            chapters[c.chapter_label]["sub_chapters"][sc.sub_chapter_label] = {
+                **sc.dict(),
+            }
+        del q.timestamp  # Does not convert to json
+        del q.question
+        questions[c.chapter_label][sc.sub_chapter_label].append(q)
+
+    # The SQL query above orders by Question.qnumber as a plain string, which
+    # sorts "3.10.1" before "3.2.1". Re-sort each subchapter's questions with a
+    # natural sort key so multi-part exercise numbers order the way a human expects.
+    for chapter_questions in questions.values():
+        for subchapter_questions in chapter_questions.values():
+            subchapter_questions.sort(
+                key=lambda q: _natural_sort_key(q.qnumber or q.name)
             )
 
-        return chaps
+    # Now create the hierarchical json structure where the keys are the chapter and subchapter labels
+    # This is the structure that is used by the React TreeTable component
+    def find_page_id(chapter, subchapter):
+        for q in questions[chapter][subchapter]:
+            if q.question_type == "page":
+                return q.id
+        return None
+
+    chaps = []
+    for chapter in questions:
+        subs = []
+        for subchapter in questions[chapter]:
+            subs.append(
+                {
+                    "key": subchapter,
+                    "data": {
+                        "title": chapters[chapter]["sub_chapters"][subchapter][
+                            "sub_chapter_name"
+                        ],
+                        "num": chapters[chapter]["sub_chapters"][subchapter][
+                            "sub_chapter_num"
+                        ],
+                        "chapter_num": chapters[chapter]["chapter_num"],
+                        "sub_chapter_num": chapters[chapter]["sub_chapters"][
+                            subchapter
+                        ]["sub_chapter_num"],
+                        "chapter": chapter,
+                        "subchapter": subchapter,
+                        "id": find_page_id(chapter, subchapter),
+                        "numQuestions": len(
+                            [
+                                q
+                                for q in questions[chapter][subchapter]
+                                if q.optional != True  # noqa: E712
+                            ]
+                        ),
+                    },
+                    "children": [
+                        {
+                            "key": q.name,
+                            "data": {
+                                **q.dict(),
+                                "chapter_num": chapters[chapter]["chapter_num"],
+                                "sub_chapter_num": chapters[chapter]["sub_chapters"][
+                                    subchapter
+                                ]["sub_chapter_num"],
+                            },
+                        }
+                        for q in questions[chapter][subchapter]
+                    ],
+                }
+            )
+        chaps.append(
+            {
+                "key": chapter,
+                "data": {
+                    "title": chapters[chapter]["chapter_name"],
+                    "num": chapters[chapter]["chapter_num"],
+                    "chapter_num": chapters[chapter]["chapter_num"],
+                },
+                "children": subs,
+            }
+        )
+
+    return chaps
 
 
 async def validate_question_name_unique(name: str, base_course: str) -> bool:
@@ -738,6 +1121,56 @@ async def validate_question_name_unique(name: str, base_course: str) -> bool:
         res = await session.execute(query)
         existing_question = res.scalars().first()
         return existing_question is None
+
+
+async def _resolve_chapter_subchapter(
+    session, base_course: str, chapter: str, subchapter: str
+) -> Tuple[str, str]:
+    """
+    Return a (chapter, subchapter) pair that is valid for ``base_course``.
+
+    Labels that already resolve in the chapters/sub_chapters tables are kept
+    unchanged, which is the normal case when a question is copied within its own
+    book. Labels that do not resolve -- always the case across books, since the
+    copy is re-homed to a different base_course -- fall back to the first
+    section of the target book. Writing the source book's labels would produce a
+    question no toc-joining view can find.
+
+    :param session: the active async session
+    :param base_course: str, the base course the question will belong to
+    :param chapter: str, the candidate chapter label
+    :param subchapter: str, the candidate subchapter label
+    :return: Tuple[str, str], a (chapter, subchapter) pair valid for base_course
+    """
+    toc_query = select(Chapter.chapter_label, SubChapter.sub_chapter_label).join(
+        SubChapter, SubChapter.chapter_id == Chapter.id
+    )
+
+    existing = await session.execute(
+        toc_query.where(
+            (Chapter.course_id == base_course)
+            & (Chapter.chapter_label == chapter)
+            & (SubChapter.sub_chapter_label == subchapter)
+        )
+    )
+    if existing.first() is not None:
+        return chapter, subchapter
+
+    fallback = await session.execute(
+        toc_query.where(Chapter.course_id == base_course)
+        .order_by(Chapter.chapter_num, SubChapter.sub_chapter_num)
+        .limit(1)
+    )
+    row = fallback.first()
+    if row is None:
+        # No toc at all for this base course -- nothing better to offer.
+        return chapter, subchapter
+
+    rslogger.info(
+        f"Re-homing copied question from {chapter}/{subchapter} to "
+        f"{row[0]}/{row[1]} for base course {base_course}"
+    )
+    return row[0], row[1]
 
 
 async def copy_question(
@@ -780,12 +1213,22 @@ async def copy_question(
             else original_question.base_course
         )
 
+        # The copy is re-homed to question_base_course, so its chapter and
+        # subchapter must be re-homed with it. Carrying the source book's labels
+        # across would hide the copy from every view that joins the toc tables.
+        question_chapter, question_subchapter = await _resolve_chapter_subchapter(
+            session,
+            question_base_course,
+            original_question.chapter,
+            original_question.subchapter,
+        )
+
         # Create new question with copied data
         new_question = Question(
             base_course=question_base_course,
             name=new_name,
-            chapter=original_question.chapter,
-            subchapter=original_question.subchapter,
+            chapter=question_chapter,
+            subchapter=question_subchapter,
             author=new_owner,
             question=original_question.question,
             timestamp=canonical_utcnow(),

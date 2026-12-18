@@ -31,7 +31,8 @@ export async function renderRunestoneComponent(
   }
 
   // figure out what kind of component we are dealing with
-  let componentKind = previewRef.current.querySelector("[data-component]").dataset.component;
+  // Older webwork markup has no [data-component] at all, so this can be null.
+  let componentKind = previewRef.current.querySelector("[data-component]")?.dataset.component;
   // webwork problems do not have a data-component attribute so we have to try to figure it out.
   //
 
@@ -77,12 +78,18 @@ export async function renderRunestoneComponent(
         // Grab the preamble if it exists.
         // add it to opt so that it can be used by the component factory
         // This is used for mathjax processing of the preview.
-        let preamble = document.querySelector("div.hidden-content.process-math");
+        // The carrier div is tex2jax_ignore so MathJax leaves the macro source
+        // byte-for-byte alone; the second selector is the pre-#1248 markup.
+        let preamble =
+          document.getElementById("latex_preamble") ||
+          document.querySelector("div.hidden-content.process-math");
+
         if (preamble) {
           preamble = preamble.innerHTML;
           opt.preamble = preamble;
         }
         let res = window.component_factory[componentKind](opt);
+
         console.log("res", res);
 
         // For components with async initialization (like selectquestion),
@@ -104,16 +111,19 @@ export async function renderRunestoneComponent(
           let key = moreOpts.gradingContainer
             ? `${moreOpts.gradingContainer} ${res.divid}`
             : res.divid;
+
           window.componentMap[key] = res;
         }
         if (!moreOpts.suppressFlagForReview && !moreOpts.graderMode) {
           let flagButton = document.createElement("button");
+
           flagButton.classList.add("flag-for-review");
           flagButton.textContent = "Flag for Review";
           flagButton.addEventListener("click", async function () {
             let data = {
               question_name: res.divid || res.selector_id || res.origOpts.orig.id
             };
+
             if (!data.question_name) {
               alert("Error:  Cannot determine question name to flag for review");
               return;
@@ -126,11 +136,13 @@ export async function renderRunestoneComponent(
                 "Content-Type": "application/json"
               }
             });
+
             if (response.ok) {
               let resp = await response.json();
+
               if (resp.success === true) {
                 flagButton.textContent = "Question Flagged";
-                flagButton.style.backgroundColor = "#22c55e";
+                flagButton.style.backgroundColor = "var(--rs-success)";
                 flagButton.style.color = "white";
                 flagButton.disabled = true;
               } else {

@@ -18,6 +18,8 @@ export type Assignment = {
   nopause: boolean;
   time_limit: number | null;
   peer_async_visible: boolean;
+  /** Enrols this assignment in the async peer instruction study. */
+  async_study: boolean;
   kind: KindOfAssignment;
   exercises: [];
   all_assignments: [];
@@ -27,11 +29,15 @@ export type Assignment = {
   released: boolean;
   selectedAssignments: [];
   course: number;
-  threshold_pct: null;
+  threshold_pct: number | null;
   allow_self_autograde: null;
   from_source: boolean;
   current_index: number;
   enforce_due: boolean;
+  /** Allows delegated course graders to grade without receiving student identities. */
+  blind_grading?: boolean | null;
+  /** False makes this assignment importable by instructors in other courses. */
+  is_private: boolean;
 };
 
 export type CreateAssignmentPayload = {
@@ -49,6 +55,7 @@ export type CreateAssignmentPayload = {
   hidden_on: string | null;
   released: boolean;
   enforce_due: boolean;
+  blind_grading: boolean;
 };
 
 export type CreateAssignmentValidationResponse = [

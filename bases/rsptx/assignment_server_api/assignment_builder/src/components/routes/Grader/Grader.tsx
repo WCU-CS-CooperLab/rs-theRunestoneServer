@@ -1,33 +1,39 @@
-import { Button } from "primereact/button";
-import React, { useState } from "react";
-import { Link, Outlet, useLocation, useParams } from "react-router-dom";
-
-import { useGetAssignmentsQuery } from "@store/assignment/assignment.logic.api";
+import { Button, Switch, Tooltip } from "@mantine/core";
 import {
+  identifyAnonymousGraderAnswers,
+  useGetAnonymousGraderAnswersQuery,
   useGetGraderAnswersQuery,
-  useGetGraderQuestionsQuery
+  useGetGraderQuestionsQuery,
+  useGetScopedGraderAssignmentsQuery,
+  useGetScopedGraderQuestionsQuery
 } from "@store/grader/grader.logic.api";
+import React, { useEffect, useRef, useState } from "react";
+import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom";
 
-import { ShortcutsHelpDialog } from "./components/ShortcutsHelpDialog";
+import { Icon } from "@/components/ui/Icon";
+
 import styles from "./Grader.module.css";
+import { DelegatedGradersDialog } from "./components/DelegatedGradersDialog";
+import { GraderBreadcrumb } from "./components/GraderBreadcrumb";
+import { GraderPageSection } from "./components/GraderPageSection";
+import { GraderSectionNav } from "./components/GraderSectionNav";
+import { ShortcutsHelpDialog } from "./components/ShortcutsHelpDialog";
 import { useEnsureEbookConfigForGrader } from "./hooks/useEnsureEbookConfigForGrader";
+import { useGraderPrefs } from "./hooks/useGraderPrefs";
 import { useGraderTour } from "./hooks/useGraderTour";
 import { usePlatform } from "./hooks/usePlatform";
+import { useTourFocusReturn } from "./hooks/useTourFocusReturn";
+import { GraderPrivacyProvider, useGraderPrivacy } from "./privacy/GraderPrivacyContext";
 import { getQuestionProgress } from "./state/graderSelectors";
-import {
-  DEMO_ASSIGNMENTS,
-  getDemoAnswersFor,
-  getDemoQuestionsFor
-} from "./tour/graderDemoData";
-import {
-  GraderTourProvider,
-  useGraderTourContext
-} from "./tour/GraderTourContext";
+import { GraderTourProvider, useGraderTourContext } from "./tour/GraderTourContext";
+import { DEMO_ASSIGNMENTS, getDemoAnswersFor, getDemoQuestionsFor } from "./tour/graderDemoData";
 
 export const Grader: React.FC = () => {
   return (
     <GraderTourProvider>
-      <GraderShell />
+      <GraderPrivacyProvider>
+        <GraderShell />
+      </GraderPrivacyProvider>
     </GraderTourProvider>
   );
 };
@@ -37,107 +43,160 @@ const GraderShell: React.FC = () => {
   const { startTour } = useGraderTour();
   const params = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const platform = usePlatform();
-  const { data: realAssignments } = useGetAssignmentsQuery();
+  const { prefs } = useGraderPrefs();
   const { isDemo } = useGraderTourContext();
-  const assignments = isDemo ? DEMO_ASSIGNMENTS : realAssignments;
+  const { hideStudentIdentities, setHideStudentIdentities } = useGraderPrivacy();
+  const { data: scopedAssignments } = useGetScopedGraderAssignmentsQuery(undefined, {
+    skip: isDemo
+  });
+  const anonymous = scopedAssignments?.role === "delegated_grader";
+  const identityAllowed =
+    isDemo || window.eBookConfig.isInstructor === true || scopedAssignments?.role === "instructor";
+  const assignments = isDemo ? DEMO_ASSIGNMENTS : scopedAssignments?.assignments;
 
   const assignmentId = params.assignmentId ? Number(params.assignmentId) : undefined;
   const assignment = assignments?.find((a) => a.id === assignmentId);
   const questionId = params.questionId ? Number(params.questionId) : undefined;
 
-  const { data: qRealData } = useGetGraderQuestionsQuery(assignmentId ?? 0, {
-    skip: !assignmentId || isDemo
+  const { data: qInstructorData } = useGetGraderQuestionsQuery(assignmentId ?? 0, {
+    skip: !assignmentId || isDemo || scopedAssignments?.role !== "instructor"
   });
-  const { data: aRealData } = useGetGraderAnswersQuery(
+  const { data: qAnonymousData } = useGetScopedGraderQuestionsQuery(assignmentId ?? 0, {
+    skip: !assignmentId || isDemo || !anonymous
+  });
+  const { data: aInstructorData } = useGetGraderAnswersQuery(
     { assignmentId: assignmentId ?? 0, questionId: questionId ?? 0 },
-    { skip: !assignmentId || !questionId || isDemo }
+    {
+      skip: !assignmentId || !questionId || isDemo || scopedAssignments?.role !== "instructor"
+    }
   );
+  const { data: aAnonymousData } = useGetAnonymousGraderAnswersQuery(
+    { assignmentId: assignmentId ?? 0, questionId: questionId ?? 0 },
+    { skip: !assignmentId || !questionId || isDemo || !anonymous }
+  );
+  const qRealData = anonymous ? qAnonymousData : qInstructorData;
+  const aRealData = anonymous ? identifyAnonymousGraderAnswers(aAnonymousData) : aInstructorData;
   const qData = isDemo && assignmentId ? getDemoQuestionsFor(assignmentId) : qRealData;
   const aData =
-    isDemo && assignmentId && questionId
-      ? getDemoAnswersFor(assignmentId, questionId)
-      : aRealData;
+    isDemo && assignmentId && questionId ? getDemoAnswersFor(assignmentId, questionId) : aRealData;
   const questionMeta = qData?.questions.find((q) => q.id === questionId);
   const progress = aData ? getQuestionProgress(aData.answers, questionMeta) : null;
+  const isGradebook = location.pathname.endsWith("/gradebook");
+
+  useEffect(() => {
+    if ((anonymous || hideStudentIdentities) && isGradebook) navigate("/grader", { replace: true });
+  }, [anonymous, hideStudentIdentities, isGradebook, navigate]);
+  const pageHeading = isGradebook
+    ? "Gradebook"
+    : questionId
+      ? questionMeta?.name || `Question #${questionId}`
+      : assignment?.name || "Assignments";
+
+  // The server's page title is shared by every screen of this app, so each
+  // grader page names itself in the browser tab.
+  useEffect(() => {
+    const previousTitle = document.title;
+
+    document.title = `${pageHeading} — Assignment grader`;
+    return () => {
+      document.title = previousTitle;
+    };
+  }, [pageHeading]);
+
+  const takeTourButtonRef = useRef<HTMLButtonElement>(null);
+
+  useTourFocusReturn(isDemo, location.pathname, takeTourButtonRef);
 
   const [helpOpen, setHelpOpen] = useState(false);
+  const [gradersOpen, setGradersOpen] = useState(false);
+
+  const shellClassName = questionId
+    ? `${styles.graderShell} ${styles.graderShellFill}`
+    : styles.graderShell;
 
   return (
-    <div className={styles.graderShell}>
-      <div className={styles.header}>
-        <div className={styles.title} data-tour="grader-title">
-          <span>Assignment Grader</span>
-        </div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <Button
-            data-tour="grader-shortcuts-btn"
-            icon="pi pi-bolt"
-            label="Shortcuts"
-            outlined
-            severity="secondary"
-            onClick={() => setHelpOpen(true)}
-            tooltip="Press ? for shortcuts"
-            tooltipOptions={{ position: "bottom" }}
-          />
-          <Button
-            data-tour="grader-take-tour-btn"
-            icon="pi pi-question-circle"
-            label="Take tour"
-            outlined
-            severity="info"
-            onClick={startTour}
-          />
-        </div>
-      </div>
-
-      <nav
-        className={styles.breadcrumb}
-        aria-label="breadcrumb"
-        data-tour="grader-breadcrumb"
-      >
-        <Link to="/grader">Assignments</Link>
-        {assignment && (
-          <>
-            <i className="pi pi-angle-right" style={{ fontSize: 10 }} />
-            <Link to={`/grader/${assignment.id}`}>{assignment.name}</Link>
-          </>
-        )}
-        {assignment && questionId && (
-          <>
-            <i className="pi pi-angle-right" style={{ fontSize: 10 }} />
-            <span style={{ color: "#0f172a", fontWeight: 600 }}>
-              Question #{questionId}
-              {progress && (
-                <span
-                  style={{
-                    marginLeft: 8,
-                    fontSize: 11,
-                    fontWeight: 600,
-                    color: "#4f46e5",
-                    background: "#eef2ff",
-                    padding: "0.1rem 0.5rem",
-                    borderRadius: 999
-                  }}
-                  aria-label={`${progress.graded + progress.autograded} of ${progress.total} students graded`}
+    <div className={shellClassName}>
+      <header className={styles.header}>
+        <h1 className={styles.title} data-tour="grader-title">
+          <span className={styles.titleText}>Assignment grader</span>
+        </h1>
+        <div className={styles.headerActions}>
+          {scopedAssignments?.role === "instructor" && (
+            <>
+              <Switch
+                checked={hideStudentIdentities}
+                onChange={(event) => setHideStudentIdentities(event.currentTarget.checked)}
+                label="Hide student identities"
+                size="sm"
+              />
+              {!hideStudentIdentities && (
+                <Button
+                  leftSection={<Icon name="users" size={14} />}
+                  variant="default"
+                  size="xs"
+                  onClick={() => setGradersOpen(true)}
                 >
-                  {progress.graded + progress.autograded}/{progress.total} graded
-                </span>
+                  Manage graders
+                </Button>
               )}
-            </span>
-          </>
-        )}
-        <span style={{ marginLeft: "auto", fontSize: 11, color: "#94a3b8" }}>
-          {location.pathname}
-        </span>
-      </nav>
+            </>
+          )}
+          {/* "?" does nothing while single-key shortcuts are off. */}
+          <Tooltip
+            label="Press ? for shortcuts"
+            position="bottom"
+            disabled={!prefs.singleKeyShortcuts}
+          >
+            <Button
+              data-tour="grader-shortcuts-btn"
+              leftSection={<Icon name="bolt" size={14} />}
+              variant="default"
+              size="xs"
+              onClick={() => setHelpOpen(true)}
+            >
+              Shortcuts
+            </Button>
+          </Tooltip>
+          <Button
+            ref={takeTourButtonRef}
+            data-tour="grader-take-tour-btn"
+            leftSection={<Icon name="question-circle" size={14} />}
+            variant="light"
+            size="xs"
+            onClick={startTour}
+          >
+            Take tour
+          </Button>
+        </div>
+      </header>
 
-      <Outlet />
+      <GraderSectionNav anonymous={!identityAllowed || hideStudentIdentities} />
+
+      <GraderBreadcrumb
+        assignment={assignment}
+        isGradebook={isGradebook}
+        progress={progress}
+        questionId={questionId}
+      />
+
+      <GraderPageSection
+        heading={pageHeading}
+        pathname={location.pathname}
+        focusOnRouteChange={!isDemo}
+      >
+        {(!isGradebook || identityAllowed) && <Outlet />}
+      </GraderPageSection>
 
       <ShortcutsHelpDialog
         visible={helpOpen}
         onHide={() => setHelpOpen(false)}
         platform={platform}
+      />
+      <DelegatedGradersDialog
+        opened={gradersOpen && !hideStudentIdentities}
+        onClose={() => setGradersOpen(false)}
       />
     </div>
   );

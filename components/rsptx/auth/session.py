@@ -26,7 +26,7 @@ from fastapi_login import LoginManager
 # Local application imports
 # -------------------------
 from rsptx.configuration import settings
-from rsptx.db.crud import fetch_instructor_courses, fetch_user
+from rsptx.db.crud import fetch_user, is_course_instructor
 from rsptx.db.models import AuthUserValidator
 
 
@@ -45,30 +45,73 @@ class RSLoginManager(LoginManager):
     In production (HTTPS) we need SameSite=None; Secure for LTI iframe support.
     In development (HTTP / localhost) those flags cause browsers to silently drop
     the cookie, so we fall back to SameSite=Lax; Secure=False.
+
+    The cookie is scoped to ``LOAD_BALANCER_HOST`` when that is set. A Domain
+    attribute also matches subdomains (RFC 6265), so this is what lets a session
+    started on runestone.academy be recognised by the author server, which runs
+    on its own host. web2py has always scoped the same cookie this way (see
+    ``models/db.py``); leaving it off here meant a login issued by the admin
+    server was host-only and did not reach author.runestone.academy.
+
+    Without LOAD_BALANCER_HOST -- local development and single-host installs --
+    no Domain is sent and the cookie stays host-only, which is correct there:
+    browsers reject a Domain of "localhost".
     """
 
+    @property
+    def cookie_domain(self) -> Optional[str]:
+        """The Domain to scope the auth cookie to, or None to keep it host-only."""
+        return settings.load_balancer_host or None
+
     def set_cookie(self, response, token):
-        production = settings.server_config == "production"
+        production = settings.server_protocol.startswith("https://")
+        domain = self.cookie_domain
+        if domain:
+            # Anyone who logged in before the cookie was scoped still has a
+            # host-only cookie of the same name. Browsers keep that as a
+            # separate cookie and send both, so expire it here rather than
+            # leaving two tokens in play.
+            response.delete_cookie(key=self.cookie_name, path="/")
         response.set_cookie(
             key=self.cookie_name,
             value=token,
             httponly=True,
             samesite="None" if production else "Lax",
             secure=production,
+            domain=domain,
+            path="/",
         )
+
+    def delete_cookie(self, response):
+        """Clear the auth cookie, matching however set_cookie scoped it.
+
+        A Domain mismatch here is silent: the browser keeps the cookie and the
+        user stays logged in, so both variants are cleared.
+        """
+        domain = self.cookie_domain
+        response.delete_cookie(key=self.cookie_name, path="/", domain=domain)
+        if domain:
+            # Also clear a pre-existing host-only cookie.
+            response.delete_cookie(key=self.cookie_name, path="/")
 
 
 try:
     auth_manager = RSLoginManager(
         settings.jwt_secret,
-        "/auth/validate",
+        # Documentation only: fastapi-login passes this straight through to the
+        # OpenAPI security scheme as ``tokenUrl`` and never dispatches to it.
+        # Authentication is by cookie, issued by the admin server's login page.
+        "/admin/auth/login",
         use_cookie=True,
         custom_exception=NotAuthenticatedException,
     )
 except Exception:
     auth_manager = RSLoginManager(
         settings.jwt_secret,
-        "/auth/validate",
+        # Documentation only: fastapi-login passes this straight through to the
+        # OpenAPI security scheme as ``tokenUrl`` and never dispatches to it.
+        # Authentication is by cookie, issued by the admin server's login page.
+        "/admin/auth/login",
         use_cookie=True,
         not_authenticated_exception=NotAuthenticatedException,
     )
@@ -90,6 +133,19 @@ async def _load_user(user_id: str) -> AuthUserValidator:
 load_user = cast(Callable[[str], Awaitable[AuthUserValidator]], _load_user)
 
 
+async def get_optional_user(request: Request) -> Optional[AuthUserValidator]:
+    """Return the authenticated user, or None for anonymous/browsing-mode visitors.
+
+    Unlike ``Depends(auth_manager)``, this never raises -- it lets the route
+    itself decide what to do for logged-out users (e.g. serve a static/backup
+    resource instead of one that requires an account).
+    """
+    try:
+        return await auth_manager(request)
+    except NotAuthenticatedException:
+        return None
+
+
 async def is_instructor(
     request: Request, user: Optional[AuthUserValidator] = None
 ) -> bool:
@@ -105,7 +161,4 @@ async def is_instructor(
         user = request.state.user
     if user is None:
         raise HTTPException(401)
-    elif len(await fetch_instructor_courses(user.id, user.course_id)) > 0:
-        return True
-    else:
-        return False
+    return await is_course_instructor(user.id, user.course_id)

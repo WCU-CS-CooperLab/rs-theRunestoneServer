@@ -22,7 +22,7 @@ import { PollQuestionEditor } from "./components";
 
 const POLL_STEPS = [
   { label: "Question" },
-  { label: "Poll Type" },
+  { label: "Poll type" },
   { label: "Options" },
   { label: "Settings" },
   { label: "Preview" }
@@ -59,7 +59,13 @@ const getDefaultFormData = (): Partial<CreateExerciseFormType> => ({
 const generatePreview = (data: Partial<CreateExerciseFormType>, pollType: PollType): string => {
   const optionStrings = (data.optionList || []).map((opt) => opt.choice);
 
-  return generatePollPreview(data.statement || "", optionStrings, data.name || "", pollType);
+  return generatePollPreview(
+    data.statement || "",
+    optionStrings,
+    data.name || "",
+    pollType,
+    data.results
+  );
 };
 
 export const PollExercise: FC<BaseExerciseProps> = ({
@@ -96,6 +102,7 @@ export const PollExercise: FC<BaseExerciseProps> = ({
     formData,
     activeStep,
     isSaving,
+    isDirty,
     updateFormData,
     handleSettingsChange,
     handleQuestionChange,
@@ -119,8 +126,7 @@ export const PollExercise: FC<BaseExerciseProps> = ({
     onSave: onSave as (data: Partial<CreateExerciseFormType>) => Promise<void>,
     onCancel,
     resetForm,
-    onFormReset,
-    isEdit
+    onFormReset
   });
 
   // Use our centralized navigation and validation hook
@@ -235,6 +241,7 @@ export const PollExercise: FC<BaseExerciseProps> = ({
             options={(formData.optionList || []) as PollOption[]}
             scaleMax={scaleMax}
             questionName={formData.name ?? ""}
+            results={formData.results}
           />
         );
       default:
@@ -244,13 +251,14 @@ export const PollExercise: FC<BaseExerciseProps> = ({
 
   return (
     <ExerciseLayout
-      title="Poll Exercise"
+      title="poll exercise"
       exerciseType="poll"
       isEdit={isEdit}
       steps={POLL_STEPS}
       activeStep={activeStep}
       isCurrentStepValid={isCurrentStepValid}
       isSaving={isSaving}
+      isDirty={isDirty}
       stepsValidity={stepsValidity}
       onCancel={onCancel}
       onBack={goToPrevStep}

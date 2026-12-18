@@ -13,8 +13,10 @@
   {% if user %}
   eBookConfig.username = "{{user.username}}"
   eBookConfig.email = "{{user.email}}"
-    {% if is_instructor: %}
-        eBookConfig.isInstructor = true;
+    {% if is_instructor == True or is_instructor | default(false) | lower == "true" %}
+  eBookConfig.isInstructor = true;
+    {% else %}
+  eBookConfig.isInstructor = false;
     {% endif %}
   eBookConfig.isLoggedIn = true;
   {% else %}
@@ -22,9 +24,14 @@
   {% endif %}
   eBookConfig.useRunestoneServices = true;
   eBookConfig.basecourse = "{{course.base_course}}";
+  // Deadlines are shown on the viewer's own clock. The course timezone is
+  // exposed so the assignment builder can warn an instructor whose browser is
+  // in a different zone than the course they are setting deadlines for.
+  eBookConfig.courseTimezone = "{{ course.timezone | default('', true) }}";
   eBookConfig.course_attrs = {{ course_attrs | default({}) | tojson | safe }};
   eBookConfig.gradeRecordingUrl = `${eBookConfig.app}/assignments/record_grade`;
   eBookConfig.new_server_prefix = "/ns";
-  eBookConfig.websocketUrl = "{{settings.websocket_url}}"
+  eBookConfig.authorServerUrl = "{{settings.author_server_url}}";
   eBookConfig.enableDebug = true ? "{{settings.debug}}" == "True" : false;
+  eBookConfig.termStartDate = "{{ course.term_start_date | default('', true) }}";
 </script>

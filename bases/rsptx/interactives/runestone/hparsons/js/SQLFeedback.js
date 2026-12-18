@@ -1,7 +1,7 @@
 import HParsonsFeedback from "./hparsonsFeedback";
 import initSqlJs from "sql.js/dist/sql-wasm.js";
-import Handsontable from "handsontable";
-import "handsontable/dist/handsontable.full.css";
+import { t } from "../../common/js/rsi18n.js";
+import { createResultTable } from "../../common/js/resultTable.js";
 
 var allDburls = {};
 
@@ -28,7 +28,7 @@ export default class SQLFeedback extends HParsonsFeedback {
             this.output.textContent = this.testResult;
             this.output.style.visibility = "visible";
         }
-        this.outDiv.style.display = "";
+        this.outDiv.style.display = "block"; // hparsons.css hides .hp_output
     }
 
     clearFeedback() {
@@ -79,11 +79,13 @@ export default class SQLFeedback extends HParsonsFeedback {
                     };
                 } else {
                     if (allDburls[self.dburl].status == "loading") {
-                        allDburls[self.dburl].xWaitFor.promise.then(function () {
-                            self.db = allDburls[self.dburl].dbObject;
-                            self.runButton.removeAttribute("disabled");
-                            self.runButton.textContent = buttonText;
-                        });
+                        allDburls[self.dburl].xWaitFor.promise.then(
+                            function () {
+                                self.db = allDburls[self.dburl].dbObject;
+                                self.runButton.removeAttribute("disabled");
+                                self.runButton.textContent = buttonText;
+                            },
+                        );
                         return;
                     }
                     self.db = allDburls[self.dburl].dbObject;
@@ -142,13 +144,12 @@ export default class SQLFeedback extends HParsonsFeedback {
         respDiv.id = divid;
         this.outDiv.appendChild(respDiv);
         // show the output div
-        this.outDiv.style.display = "";
+        this.outDiv.style.display = "block"; // hparsons.css hides .hp_output
 
         // Run this query
         let query = await this.buildProg();
         if (!this.hparsons.db) {
-            this.output.textContent =
-                `Error: Database not initialized! DBURL: ${this.hparsons.dburl}`;
+            this.output.textContent = `Error: Database not initialized! DBURL: ${this.hparsons.dburl}`;
             return;
         }
 
@@ -159,14 +160,14 @@ export default class SQLFeedback extends HParsonsFeedback {
         // executing hidden prefix if exist
         if (query.prefix) {
             this.prefixresults = this.executeIteratedStatements(
-                this.hparsons.db.iterateStatements(query.prefix)
+                this.hparsons.db.iterateStatements(query.prefix),
             );
             if (this.prefixresults.at(-1).status == "failure") {
                 // if error occured in hidden prefix, log and stop executing the rest
                 this.visualizeResults(
                     respDiv,
                     this.prefixresults,
-                    "Error executing hidden code in prefix"
+                    "Error executing hidden code in prefix",
                 );
                 executionSuccessFlag = false;
             }
@@ -175,7 +176,7 @@ export default class SQLFeedback extends HParsonsFeedback {
         // executing student input in micro Parsons
         if (executionSuccessFlag) {
             this.results = this.executeIteratedStatements(
-                this.hparsons.db.iterateStatements(query.input)
+                this.hparsons.db.iterateStatements(query.input),
             );
             if (this.results.at(-1).status == "failure") {
                 // if error occured in student input, stop executing suffix/unitttest
@@ -192,14 +193,14 @@ export default class SQLFeedback extends HParsonsFeedback {
         //    get all data from the table to see if the operations the table is correct
         if (executionSuccessFlag && query.suffix) {
             this.suffixresults = this.executeIteratedStatements(
-                this.hparsons.db.iterateStatements(query.suffix)
+                this.hparsons.db.iterateStatements(query.suffix),
             );
             if (this.suffixresults.at(-1).status == "failure") {
                 // if error occured in hidden suffix, visualize the results
                 this.visualizeResults(
                     respDiv,
                     this.suffixresults,
-                    "Error executing hidden code in suffix"
+                    "Error executing hidden code in suffix",
                 );
                 executionSuccessFlag = false;
             } else {
@@ -214,11 +215,11 @@ export default class SQLFeedback extends HParsonsFeedback {
             if (executionSuccessFlag) {
                 if (this.suffixresults) {
                     this.testResult = this.autograde(
-                        this.suffixresults[this.suffixresults.length - 1]
+                        this.suffixresults[this.suffixresults.length - 1],
                     );
                 } else {
                     this.testResult = this.autograde(
-                        this.results[this.results.length - 1]
+                        this.results[this.results.length - 1],
                     );
                 }
             } else {
@@ -340,7 +341,12 @@ export default class SQLFeedback extends HParsonsFeedback {
                     section.appendChild(tableDiv);
                     let maxHeight = 350;
                     if (resultArray.length > 1) maxHeight = 200; // max height smaller if lots of results
-                    createTable(r, tableDiv, maxHeight);
+                    createResultTable(
+                        r,
+                        tableDiv,
+                        maxHeight,
+                        t("msg_hparsons_query_results"),
+                    );
                     let messageBox = document.createElement("pre");
                     let rmsg = r.rowcount !== 1 ? " rows " : " row ";
                     let msg = "" + r.rowcount + rmsg + "returned";
@@ -434,7 +440,7 @@ export default class SQLFeedback extends HParsonsFeedback {
                 col,
                 oper,
                 expected,
-                result_table
+                result_table,
             );
             result += "\n";
         }
@@ -489,43 +495,4 @@ export default class SQLFeedback extends HParsonsFeedback {
         }
         return output;
     }
-}
-
-function createTable(tableData, container, maxHeight) {
-    let data = tableData.values;
-    let trimRows = undefined;
-    if (data.length === 0) {
-        // kludge: no column headers will show up unless we do this
-        data = [tableData.columns.map((e) => null)];
-        trimRows = [0];
-    }
-
-    var hot = new Handsontable(container, {
-        data: data,
-        trimRows: trimRows,
-        width: "100%",
-        height: maxHeight,
-        autoRowSize: true,
-        autoColumnSize: { useHeaders: true },
-        rowHeaders: false,
-        colHeaders: tableData.columns,
-        editor: false,
-        maxRows: 100,
-        filters: false,
-        dropdownMenu: false,
-        licenseKey: "non-commercial-and-evaluation",
-    });
-
-    // calculate actual height and resize
-    let actualHeight = 40; // header height + small margin
-    if (tableData.values.length > 0) {
-        for (let i = 0; i < data.length; i++) {
-            actualHeight = actualHeight + hot.getRowHeight(i);
-            if (actualHeight > maxHeight) break;
-        }
-    }
-
-    hot.updateSettings({ height: actualHeight });
-
-    return hot;
 }

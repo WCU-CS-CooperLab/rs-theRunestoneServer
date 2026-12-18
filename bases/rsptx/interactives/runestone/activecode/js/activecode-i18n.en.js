@@ -1,17 +1,36 @@
-$.i18n().load({
+import { load } from "../../common/js/rsi18n.js";
+
+load({
     en: {
         msg_activecode_load_history: "Load History",
         msg_activecode_audio_tour: "Audio Tour",
         msg_activecode_loaded_code: "Loaded your saved code.",
         msg_activecode_no_saved_code: "No saved code.",
         msg_activecode_run_code: "Run",
+        msg_activecode_input_submit: "Submit",
+        msg_activecode_input_label: "Program input",
         msg_activecode_show_feedback: "Show Feedback",
         msg_activecode_show_code: "Show Code",
         msg_activecode_hide_code: "Hide Code",
         msg_activecode_show_codelens: "Show CodeLens",
         msg_activecode_show_in_codelens: "Show in CodeLens",
         msg_activecode_hide_codelens: "Hide Codelens",
+        msg_activecode_locked_lines: "Locked lines, which can't be edited: $1.",
+        msg_activecode_highlighted_lines: "Highlighted lines: $1.",
+        msg_activecode_line_range: "$1 to $2",
+        msg_activecode_locked_edit: "Locked lines can't be edited.",
+        msg_activecode_region_locked: "Locked",
+        msg_activecode_region_locked_highlighted: "Locked, highlighted",
+        msg_activecode_region_editable: "Editable",
+        msg_activecode_region_editable_highlighted: "Editable, highlighted",
+        msg_activecode_region_highlighted: "Highlighted",
         msg_activecode_reformat: "Reformat",
+        msg_activecode_reformatted: "Code reformatted.",
+        msg_activecode_downloaded: "Code downloaded.",
+        msg_activecode_running: "Running program.",
+        msg_activecode_program_output: "Program output: $1",
+        msg_activecode_no_output: "Program finished. No output.",
+        msg_activecode_preview_loaded: "Preview loaded.",
 
         msg_activecode_parse_error:
             "A parse error means that Python does not understand the syntax on the line the error message points out. Common examples are forgetting commas beteween arguments or forgetting a : on a for statement",
@@ -122,9 +141,11 @@ $.i18n().load({
         msg_activecode_passed: "Passed",
         msg_activecode_failed: "Failed",
         msg_activecode_unit_test_results: "Unit Test Results",
+        msg_activecode_query_results: "Query results",
         msg_activecode_test_run_error: "Runtime error",
         msg_activecode_test_compile_error: "Compiler error",
-        msg_activecode_iotest_results: "IO tests completed. See table for results.",
+        msg_activecode_iotest_results:
+            "IO tests completed. See table for results.",
         msg_activecode_assertions_checked: "Assertions checked:",
     },
 });

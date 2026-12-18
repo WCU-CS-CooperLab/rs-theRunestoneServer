@@ -4,6 +4,7 @@ Smoke tests for the top-level crud module (create_initial_courses_users, etc.).
 The detailed per-domain tests live in test_user.py, test_course.py,
 test_rslogging.py, test_question.py, and test_assignment.py.
 """
+
 import pytest
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -19,7 +20,7 @@ async def test_crud_module_importable():
 
 async def test_seeded_courses_exist(init_test_db):
     """create_initial_courses_users must have seeded the expected base courses."""
-    for course_name in ("overview", "test_course_1", "fopp", "thinkcspy"):
+    for course_name in ("boguscourse", "PTXSB", "test_course_1"):
         course = await fetch_course(course_name)
         assert course is not None, f"Expected seeded course '{course_name}' not found"
         assert course.course_name == course_name

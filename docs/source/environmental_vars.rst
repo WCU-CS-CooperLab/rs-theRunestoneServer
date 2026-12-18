@@ -11,10 +11,14 @@ Make a .env File
 You need to make a ``.env`` folder in the root level of your repository to define environmental variables.
 There is already a ``sample.env`` file in the repository root, you should copy that sample into a file named ``.env``.
 
-The ``.env`` file is read by docker-compose and used to set environment variables in the docker containers. If you installed ``poetry-dotenv-plugin``, poetry will also automatically read it on the host side.
+The ``.env`` file is read by docker-compose and used to set environment variables in the docker containers. ``uv run`` can be set to automatically read the env file by setting the ``UV_ENV_FILE`` variable in your login profile (.bashrc, config.fish, .zshrc, etc) to point to the ``.env`` file. Add the following line to your login profile:
+
+```
+export UV_ENV_FILE=".env"
+```
 
 .. note::
-   If you chose not to install ``poetry-dotenv-plugin``, you will need to manually define the host (h) environment variables listed below in your login profile (.bashrc, config.fish, .zshrc, etc).
+   If you run servers without ``uv run`` (for example after activating the venv with ``source .venv/bin/activate``), the ``.env`` file is not auto-loaded, so you will need to manually define the host (h) environment variables listed below in your login profile (.bashrc, config.fish, .zshrc, etc), or use ``uv run`` which loads ``.env`` for you.
 
 The ``.gitignore`` file is set to ignore ``.env``, so your local configuration will not be checked into git.
 
@@ -46,9 +50,8 @@ There are a number of other variables - none of them are important unless you ar
 * ``DC_DBURL`` *(d)* - This is the URL that is used to connect to the production database in docker-compose.  If this is not set it will default to ``$DBURL``.  This is useful if you want to use a different database for docker-compose than you do for development.
 * ``SSH_AUTH_SOCK`` *(h)* - This is the path to the ssh agent socket.  This is used to allow the docker container to use your ssh keys to use rsync to deploy books to the workers.  You must set this on the host side, typically by running ``eval $(ssh-agent)`` from  bash.  You will also want to run ``ssh-add`` to add a key to the agent.  Both of these can be done in your .bashrc file.  If you are using a different shell you will need to figure out how to do the equivalent.  This is only important if you are running in production mode behind a load balancer.
 * ``JWT_SECRET`` *(d)* - this is the secret used to sign the JWT tokens.  It should be a long random string.  You can generate one by running ``openssl rand -base64 32``  You should set this to the same value in all of the services.
-* ``WEB2PY_PRIVATE_KEY`` *(d)* - this is the secret that web2py uses when hashing passwords. It should be a long random string.  You can generate one by running ``openssl rand -base64 32``  You should set this to the same value in all of the services.
+* ``WEB2PY_PRIVATE_KEY`` *(d)* - the secret used when hashing passwords.  Despite the name this is **still required**: web2py itself is gone, but every existing password in ``auth_user`` was hashed with this key, so changing or losing it locks every account out.  It should be a long random string -- generate one with ``openssl rand -base64 32`` -- and must be the same value in all of the services.
 * ``SERVER_CONFIG`` *(d)* - this should be production, development, or test.  It is used to determine which database URL to use.
-* ``WEB2PY_CONFIG`` *(d)* - should be the same value as ``SERVER_CONFIG``.  It is used to determine which database URL to use.  This will go away when we have eliminated the web2py framework from the code base.
 * ``RUNESTONE_HOST`` *(d)* - this is the canonical host name of the server.  It is used to generate links to the server.  For development you should just set it to ``localhost``. In production it should be something like ``runestone.academy`` or ``runestone.academy:8000`` if you are running on a non-standard port.
 * ``LOAD_BALANCER_HOST`` *(d)* - this is the canonical host name of the server when you are running in production with several workers.  It is used to generate links to the server. For development purposes you should not set this variable. In production it should be something like ``runestone.academy`` or ``runestone.academy:8000`` if you are running on a non-standard port.  You would typically only need to set this or RUNESTONE_HOST.
 * ``NUM_SERVERS`` *(d)* - this is the number of workers you are running. It will default to 1 if not set.  This is only important if you are running in production mode, behind a load balancer.
@@ -59,7 +62,7 @@ There are a number of other variables - none of them are important unless you ar
 
 .. note:: Host Side Development Notes
 
-   When you are starting one or more servers directly on the host (not in docker) then you will also want to define most of the docker only variables on the host side in order for your servers to be configured properly.  This is another good reason to use the dot-env plugin for poetry.
+   When you are starting one or more servers directly on the host (not in docker) then you will also want to define most of the docker only variables on the host side in order for your servers to be configured properly.  This is another good reason to launch host-side servers with ``uv run``, which loads ``.env`` automatically.
 
 Here is a summary of the profiles and services available and which should be set to start the various services.  Again, remember that you can combine profiles by separating them with a comma.  For example ``basic,dev`` would start the database in docker and the servers on the host.
 

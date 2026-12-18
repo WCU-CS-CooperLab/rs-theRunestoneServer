@@ -1,11 +1,61 @@
 /* TIMED ASSESSMENT BUTTON STYLES */
-ul#pageNums,
-ul#pageNums li {
+#pageNums,
+#pageNums li {
     text-align: center;
     padding: 10px 0;
 }
 
-.pagination>li>a:hover {
+/* Base pagination layout - backfills Bootstrap 3, which was dropped from the
+   interactives bundle. The prev/next/flag nav and the question-number strip are
+   built as <ul class="pagination"> with <li> children; without these rules the
+   items render as a plain bulleted list stacked vertically. The state colors and
+   :hover/.active overrides below build on this base. */
+ul.pagination {
+    display: inline-block;
+    padding-left: 0;
+    margin: 20px 0;
+    border-radius: 4px;
+}
+
+ul.pagination>li {
+    display: inline;
+}
+
+ul.pagination>li>a,
+ul.pagination>li>span,
+:where(#pageNums) ul.pagination>li>button {
+    position: relative;
+    float: left;
+    padding: 6px 12px;
+    margin-left: -1px;
+    line-height: 1.42857143;
+    color: var(--links, #337ab7);
+    text-decoration: none;
+    background-color: var(--background, #fff);
+    border: 1px solid #ddd;
+}
+
+#pageNums ul.pagination>li>button {
+    font: inherit;
+}
+
+ul.pagination>li:first-child>a,
+ul.pagination>li:first-child>span,
+#pageNums ul.pagination>li:first-child>button {
+    margin-left: 0;
+    border-top-left-radius: 4px;
+    border-bottom-left-radius: 4px;
+}
+
+ul.pagination>li:last-child>a,
+ul.pagination>li:last-child>span,
+#pageNums ul.pagination>li:last-child>button {
+    border-top-right-radius: 4px;
+    border-bottom-right-radius: 4px;
+}
+
+.pagination>li>a:hover,
+#pageNums .pagination>li>button:hover {
     background-color: #eee !important;
     color: #000 !important;
 }
@@ -27,9 +77,12 @@ ul#pageNums li {
 
 /* The following override styles in Bootstrap distribution file (bootstrap.min.css) */
 
+/* #2a6496 gives 6.3:1 contrast with white text (WCAG AA); the previous
+   #428bca was only 3.9:1. */
 .pagination>.active>a,
-.pagination>.active>span {
-    background-color: #428bca !important;
+.pagination>.active>span,
+.pagination>.active>button {
+    background-color: #2a6496 !important;
     color: #ffffff !important;
 }
 
@@ -41,25 +94,29 @@ ul#pageNums li {
 /* end */
 
 .pagination>.answered>a,
-.pagination>.answered>span {
+.pagination>.answered>span,
+.pagination>.answered>button {
     background-color: #eee;
     color: #000;
 }
 
 .pagination>.broken>a,
-.pagination>.broken>span {
+.pagination>.broken>span,
+.pagination>.broken>button {
     background-color: #f99;
     color: #000;
 }
 
 .pagination>.toolate>a,
-.pagination>.toolate>span {
+.pagination>.toolate>span,
+.pagination>.toolate>button {
     background-color: rgb(236, 203, 54);
     color: #000;
 }
 
 .pagination>.flagcolor>a,
-.pagination>.flagcolor>span {
+.pagination>.flagcolor>span,
+.pagination>.flagcolor>button {
     background-color: #ED9C59;
     color: #000;
 }
@@ -69,6 +126,7 @@ p.examwarning {
     margin-left: auto;
     margin-right: auto;
     background-color: rgba(243, 156, 156, 0.822);
+    color: black;
     border: solid black;
     border-radius: 5px;
     border-width: 2px;
@@ -76,21 +134,24 @@ p.examwarning {
 }
 
 .pagination>.correctCount>a,
-.pagination>.correctCount>span {
+.pagination>.correctCount>span,
+.pagination>.correctCount>button {
     background-color: #dff0d8;
     color: #000000;
     border-color: #000000;
 }
 
 .pagination>.skippedCount>a,
-.pagination>.skippedCount>span {
+.pagination>.skippedCount>span,
+.pagination>.skippedCount>button {
     background-color: #fcf8e3;
     color: #000000;
     border-color: #000000;
 }
 
 .pagination>.incorrectCount>a,
-.pagination>.incorrectCount>span {
+.pagination>.incorrectCount>span,
+.pagination>.incorrectCount>button {
     background-color: #f2dede;
     color: #000000;
     border-color: #000000;
@@ -99,4 +160,76 @@ p.examwarning {
 .switchcontainer {
     height: 1000px;
     overflow: auto;
+}
+
+
+/* Inline styles converted to classes */
+.timed-container-fullwidth {
+    max-width: none;
+}
+
+.timed-center {
+    text-align: center;
+}
+
+.timed-hidden {
+    display: none;
+}
+
+.timed-visible {
+    display: block;
+}
+
+.timed-cursor-pointer {
+    cursor: pointer;
+}
+
+/* Prev/Next are truly disabled at the ends of the exam */
+.pagination>li>button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.pagination>li>button:focus-visible,
+.flagBtn:focus-visible {
+    outline: 3px solid var(--links, #2a6496);
+    outline-offset: 2px;
+    position: relative;
+    z-index: 2;
+}
+
+/* Flagged questions get a glyph as well as a color, so the state does not
+   rely on color alone. The button's aria-label already says "flagged". */
+.pagination>.flagcolor>button::after {
+    content: " \2691";
+}
+
+/* Visually hidden but available to screen readers (live region) */
+.timed-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.timed-summary-style {
+    width: 50%;
+    margin: 0 auto;
+    background-color: #DFF0D8;
+    color: #000000;
+    text-align: center;
+    border: 2px solid #DFF0D8;
+    border-radius: 25px;
+}
+
+.timed-tooltip-time {
+    margin: 0;
+    padding: 0;
+    background-color: black;
+    color: white;
 }

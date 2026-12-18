@@ -1,3 +1,6 @@
+import { t } from "../../common/js/rsi18n.js";
+import { programOutputToHtml } from "./programOutput.js";
+
 var testString = `Starting Tests
 Expected: Answer                   Actual: Answer                   Message: Checking method printAnswer()                     Passed: true
 Expected: 6 line(s) of text        Actual: 0 line(s) of text        Message: Checking main method                              Passed: false
@@ -16,7 +19,7 @@ export default class JUnitTestParser {
     constructor(output, parentId) {
         let patt = new RegExp(
             "Expected:\\s+(.*?)Actual:\\s+(.*?)Message:\\s+(.*?)Passed:\\s+(true|false)",
-            "g"
+            "g",
         );
         this.textResults = "";
         let matches = output.matchAll(patt);
@@ -36,16 +39,22 @@ export default class JUnitTestParser {
             td.classList.add("ac-feedback");
             if (match[match.length - 1] == "true") {
                 td.classList.add("ac-feedback-pass");
-                td.innerHTML = $.i18n("msg_activecode_passed");
+                td.innerHTML = t("msg_activecode_passed");
             } else {
                 td.classList.add("ac-feedback-fail");
-                td.innerHTML = $.i18n("msg_activecode_failed");
+                td.innerHTML = t("msg_activecode_failed");
             }
             tr.appendChild(td);
             tbl.appendChild(tr);
             for (let i = 1; i < match.length - 1; i++) {
                 let td = document.createElement("td");
-                td.innerHTML = match[i];
+                // CodeTestHelper encodes newlines in a field as <br> so each
+                // result stays on one line. Rebuild them as elements; the
+                // field itself is student output and is never parsed as HTML.
+                match[i].split(/<br\s*\/?>/i).forEach((line, j) => {
+                    if (j > 0) td.appendChild(document.createElement("br"));
+                    td.appendChild(document.createTextNode(line));
+                });
                 td.classList.add("ac-feedback");
                 tr.appendChild(td);
             }
@@ -55,7 +64,7 @@ export default class JUnitTestParser {
             output = output.replace(match[0], "");
         }
         let match = output.match(
-            /You got\s+(\d+) out of (\d+) correct.\s+(\d+\.\d+)%/
+            /You got\s+(\d+) out of (\d+) correct.\s+(\d+\.\d+)%/,
         );
         if (match) {
             output = output.replace(match[0], "");
@@ -68,10 +77,9 @@ export default class JUnitTestParser {
         }
         output = output.replace("Starting Tests", "");
         output = output.replace("Ending Tests", "");
-        output = output.replace(/\n/g, "<br>");
+        // escapes the student's output but keeps turtle graphics and images
+        output = programOutputToHtml(output, { newlines: true });
         output = output.replace(/(<br>)+/g, "<br>");
-        // do not mess up this next line, it is THE hack that makes turtle graphics and images work
-        output = output.replaceAll("&lt;img", "<img");
         this.stdout = output;
     }
 }

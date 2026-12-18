@@ -1,26 +1,28 @@
 {% extends "_base.html" %}
+{% set needs_jquery = true %}
 
 {% block title %}Peer Instruction (After Class){% endblock %}
 
 {% block css %}
-<link rel="stylesheet" href="/runestone/static/css/peer.css?v={{ peer_mtime }}">
+<link rel="stylesheet" href="/staticAssets/css/peer.css?v={{ peer_mtime }}">
 <style>
     .hidden-content { display: none; }
     body.pi-hide-feedback .oneq .alert-danger { display: none !important; }
     body.pi-hide-feedback .oneq .ptx-runestone-container > div > .alert { display: none !important; }
     body.pi-hide-feedback .oneq [id$="_feedback"] { display: none !important; }
-    .oneq .runestone.isCorrect::before,
-    .oneq .runestone.isCorrect::after,
-    .oneq .runestone.isInCorrect::before,
-    .oneq .runestone.isInCorrect::after { display: none !important; }
-    .oneq .runestone.isCorrect,
-    .oneq .runestone.isInCorrect { outline: none !important; border-style: solid !important; }
-    .oneq ul.form-group li { outline: none !important; border: none !important; }
-    .oneq li label, .oneq li { outline: none !important; }
-    .oneq * { outline: none !important; }
+    body.pi-hide-feedback .oneq .runestone.isCorrect::before,
+    body.pi-hide-feedback .oneq .runestone.isCorrect::after,
+    body.pi-hide-feedback .oneq .runestone.isInCorrect::before,
+    body.pi-hide-feedback .oneq .runestone.isInCorrect::after { display: none !important; }
+    body.pi-hide-feedback .oneq .runestone.isCorrect,
+    body.pi-hide-feedback .oneq .runestone.isInCorrect { outline: none !important; border-style: solid !important; }
+    body.pi-hide-feedback .oneq ul.form-group li { outline: none !important; border: none !important; }
+    body.pi-hide-feedback .oneq li label,
+    body.pi-hide-feedback .oneq li { outline: none !important; }
+    body.pi-hide-feedback .oneq * { outline: none !important; }
     body.pi-async-loading .oneq { opacity: 0; }
     .navbar { position: fixed !important; top: 0 !important; width: 100% !important; z-index: 1030 !important; margin-left: 0 !important; margin-right: 0 !important; }
-    h2 { font-size: 1.8em !important; margin-top: 4px !important; margin-bottom: 4px !important; }
+    h1 { font-size: 1.8em !important; margin-top: 4px !important; margin-bottom: 4px !important; }
     #stepBanner { padding: 4px 12px !important; margin-bottom: 4px !important; font-size: 15px !important; }
     #imessage { margin-bottom: 2px !important; }
     #imessage p { margin-bottom: 0 !important; }
@@ -32,6 +34,9 @@
     #peer_async_root { margin-bottom: 0 !important; }
     body > .container-fluid { margin-bottom: 0 !important; }
     body { font-size: 16px; margin-bottom: 0 !important; padding-bottom: 0 !important; }
+    #peer_async_page { display: flow-root; padding-bottom: 110px; }
+    footer { clear: both; }
+    footer .container { width: auto; max-width: 1170px; }
 
     :root {
       --pi-blue:      #2f7fd1;
@@ -72,7 +77,7 @@
       border-top-color:#333; pointer-events:none; z-index:999;
     }
 
-    .pi-panel { border:1px solid var(--pi-line); border-radius:6px; background:#fff; overflow:visible; }
+    .pi-panel { border:1px solid var(--pi-line); border-radius:6px; background:#fff; overflow:visible; margin-bottom:17px; }
     .pi-panel > :first-child { border-radius:6px 6px 0 0; }
     .pi-panel > :last-child { border-radius:0 0 6px 6px; }
 
@@ -80,30 +85,12 @@
       display:flex; align-items:center; justify-content:space-between;
       padding:12px 16px; border-bottom:1px solid var(--pi-line);
     }
-    .pi-panel-title { font-size:15px; font-weight:600; color:var(--pi-ink); }
+    .pi-panel-title { font-size:15px; font-weight:600; color:var(--pi-ink); margin:0; }
     .pi-pick-chip {
       background:var(--pi-blue-soft); border:1px solid #c3d9f0;
       border-radius:4px; padding:2px 10px;
       font-size:13px; font-weight:500; color:var(--pi-blue-deep);
     }
-
-    .pi-tab-bar { display:flex; border-bottom:1px solid var(--pi-line); }
-    .pi-tab {
-      flex:1; padding:9px 12px; background:none; border:none;
-      border-bottom:2px solid transparent; font-size:14px; color:var(--pi-ink3);
-      cursor:pointer; display:flex; align-items:center; gap:6px;
-      margin-bottom:-1px; transition:color .15s;
-    }
-    .pi-tab:hover { color:var(--pi-ink); }
-    .pi-tab.active { color:var(--pi-blue-deep); border-bottom-color:var(--pi-blue); font-weight:500; }
-    .pi-tab-num {
-      display:inline-flex; align-items:center; justify-content:center;
-      width:20px; height:20px; border-radius:50%;
-      background:var(--pi-line); color:var(--pi-ink3);
-      font-size:12px; font-weight:600; flex-shrink:0;
-    }
-    .pi-tab.active .pi-tab-num { background:var(--pi-blue-soft); color:var(--pi-blue-deep); }
-    .pi-tab-num.done { background:var(--pi-blue-soft) !important; color:var(--pi-blue-deep) !important; }
 
     .pi-pane { padding:16px; position:relative; }
 
@@ -121,7 +108,7 @@
 
     .pi-reasoning-prompt { font-size:14.5px; color:var(--pi-ink2); margin-bottom:10px; }
     #messageText {
-      width:100%; height:140px; resize:none;
+      width:100%; min-height:200px; resize:vertical;
       font-size:14.5px; background:#fafbfc;
       border:1px solid var(--pi-line2); border-radius:4px;
       padding:8px 10px; margin-bottom:10px;
@@ -131,48 +118,46 @@
     .pi-reasoning-footer { display:flex; justify-content:flex-end; }
     #submitReflection:disabled { opacity:0.5; }
 
-    #piTabBody2 { padding:0; position:relative; }
-
-    .pi-reasoning-bar {
-      display:none; align-items:baseline; gap:8px;
-      padding:7px 12px; background:#f9fafb;
-      border-bottom:1px solid var(--pi-line);
-    }
-    .pi-reasoning-bar.visible { display:flex; cursor:pointer; }
-    .pi-reasoning-bar.visible:hover { background:#f0f1f3; }
-    .pi-reasoning-bar-label {
-      font-size:10px; font-weight:700; letter-spacing:.06em;
-      color:var(--pi-ink3); text-transform:uppercase;
-      white-space:nowrap; flex-shrink:0;
-    }
-    .pi-reasoning-bar-text {
-      font-size:13px; font-style:italic; color:var(--pi-ink2);
-      overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
-    }
-
     #llmChat {
-      height:370px; overflow-y:auto;
+      max-height:min(420px, 45vh); overflow-y:auto;
       display:flex; flex-direction:column;
-      padding:10px 14px;
     }
+    #llmChat:empty { display:none; }
+
+    #justificationComposer { padding-top:10px; }
+    #llmChat:empty + #themePickerRow + #justificationComposer,
+    #llmChat:empty + #justificationComposer { padding-top:0; }
 
     .pi-composer {
       display:flex; gap:6px; align-items:center;
-      padding:8px 12px; border-top:1px solid var(--pi-line);
+      padding:8px 0 0 0; border-top:1px solid var(--pi-line);
+      margin-top:10px;
     }
     #llmReplyInput { flex:1; font-size:14px; }
 
     .pi-vote-bar {
       border-top:1px solid var(--pi-line);
       padding:10px 14px;
-      display:flex; align-items:center; gap:12px;
+      display:flex; align-items:center; gap:12px; flex-wrap:wrap;
       background:#f9fafb;
       transition:background .3s;
+      /* the panel is rounded and does not clip, and the likert panel below is
+         hidden while this is showing, so match the panel's bottom corners */
+      border-radius:0 0 6px 6px;
+      margin-bottom:32px;
+      /* the chrome above the panel doesn't scale with the window, so on a
+         short screen the panel can still run past the bottom. sticking to the
+         viewport keeps Vote again clickable at any size, then it settles back
+         into place once the panel bottom scrolls into view. */
+      position:sticky; bottom:0; z-index:5;
     }
+    .pi-vote-bar.no-gap { margin-bottom:0; }
     .pi-vote-bar.active {
       background:linear-gradient(135deg, var(--pi-blue-soft) 0%, #dbeeff 100%);
     }
-    .pi-vote-bar-inner { flex:1; display:flex; flex-direction:column; gap:5px; }
+    /* min-width:0 lets this column shrink so it can't push the button out */
+    .pi-vote-bar-inner { flex:1 1 0; min-width:0; display:flex; flex-direction:column; gap:5px; }
+    #readyVote2Btn { margin-left:auto; flex-shrink:0; }
     .pi-vote-disclaimer { font-size:12px; color:var(--pi-ink3); display:none; }
 
     .pi-responses-count-row {
@@ -184,16 +169,43 @@
       border:1px solid var(--pi-line); border-radius:6px;
       padding:12px 14px; margin-bottom:8px; background:#fff;
     }
+    .pi-response-answer {
+      margin-left:8px; padding:1px 7px; border-radius:3px;
+      background:var(--pi-blue-soft); color:var(--pi-blue-deep);
+      font-size:11.5px; font-weight:600;
+    }
     .pi-response-card-meta {
       font-size:12px; font-weight:600; color:var(--pi-ink3); margin-bottom:6px;
     }
     .pi-response-card-text { font-size:14px; color:var(--pi-ink); line-height:1.5; }
     .pi-no-responses { font-size:14px; color:var(--pi-ink3); font-style:italic; }
+    .pi-class-responses {
+      border-top:1px solid var(--pi-line); margin-top:12px; padding-top:12px;
+    }
+    .pi-your-reasoning {
+      border:1px solid var(--pi-line2); border-radius:6px;
+      padding:12px 14px; background:#fff;
+    }
+    .pi-theme-chip {
+      display:inline-block; align-self:flex-start;
+      font-size:12px; color:var(--pi-ink3);
+      background:#f3f4f6; border:1px solid var(--pi-line2);
+      border-radius:20px; padding:3px 10px; margin-bottom:10px;
+    }
+    .pi-response-summary {
+      border:1px solid var(--pi-line2); border-radius:6px;
+      padding:12px 14px; margin-bottom:12px; background:#fafbfc;
+    }
+    .pi-summary-note {
+      font-size:11.5px; color:var(--pi-ink3); font-style:italic; margin-top:8px;
+    }
+    .pi-show-more { margin:4px 0 8px 0; }
 
+    .pi-ai-note { font-size:14px; color:var(--pi-ink3); margin-top:4px !important; }
     .theme-picker{ padding:0 0 10px 0; }
-    .theme-head{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:8px; gap:10px; }
-    .theme-label-text{ font-size:13px; font-weight:600; color:var(--pi-ink2); }
-    .theme-hint{ font-size:12px; color:var(--pi-ink3); }
+    .theme-head{ display:block; margin-bottom:8px; }
+    .theme-label-text{ display:block; font-size:13px; font-weight:600; color:var(--pi-ink2); }
+    .theme-hint{ display:block; font-size:12px; color:var(--pi-ink3); margin-top:2px; }
     .theme-select-wrap{ position:relative; }
     .theme-trigger{ width:100%; font:inherit; font-size:14px; background:#fff; border:1px solid var(--pi-line2); border-radius:5px; padding:9px 12px; cursor:pointer; display:flex; align-items:center; gap:10px; text-align:left; color:var(--pi-ink); transition:border-color .12s, box-shadow .12s; outline:none; }
     .theme-trigger:hover{ border-color:var(--pi-blue); }
@@ -204,7 +216,10 @@
     .theme-menu{ position:absolute; left:0; right:0; top:calc(100% + 4px); background:#fff; border:1px solid var(--pi-line); border-radius:6px; box-shadow:0 8px 24px rgba(15,23,42,.12), 0 2px 6px rgba(15,23,42,.05); max-height:280px; overflow-y:auto; padding:4px; z-index:20; }
     .theme-menu::-webkit-scrollbar{ width:6px; }
     .theme-menu::-webkit-scrollbar-thumb{ background:#d1d5db; border-radius:3px; }
-    .tm-opt{ width:100%; font:inherit; font-size:13.5px; background:transparent; border:0; color:var(--pi-ink); padding:7px 10px; cursor:pointer; display:flex; align-items:center; gap:10px; text-align:left; border-radius:4px; }
+    .tm-opt{ width:100%; font:inherit; font-size:13.5px; background:transparent; border:0; color:var(--pi-ink); padding:7px 10px; cursor:pointer; display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; text-align:left; border-radius:4px; }
+    .tm-opt-name{ font-weight:500; }
+    .tm-opt-desc{ font-size:12px; color:var(--pi-ink3); }
+    .tm-opt:hover .tm-opt-desc, .tm-opt.selected .tm-opt-desc{ color:var(--pi-blue-deep); }
     .tm-opt:hover{ background:var(--pi-blue-soft); color:var(--pi-blue-deep); }
     .tm-opt.selected{ background:var(--pi-blue-soft); color:var(--pi-blue-deep); font-weight:500; }
     .tm-opt.selected::after{ content:"\2713"; margin-left:auto; color:var(--pi-blue); font-weight:700; }
@@ -215,23 +230,90 @@
     }
     #readyVote2Btn:hover:not(:disabled) { background:var(--pi-blue2); }
     #readyVote2Btn:disabled { background:var(--pi-line2); color:#9ca3af; cursor:not-allowed; }
+    .pi-likert-panel {
+      display: none;
+      border-top: 1px solid var(--pi-line);
+      padding: 14px;
+      background: #fff;
+    }
 
+    .pi-likert-panel.visible {
+      display: block;
+    }
+
+    .pi-likert-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--pi-ink);
+      margin-bottom: 4px;
+    }
+
+    .pi-likert-sub {
+      font-size: 13px;
+      color: var(--pi-ink3);
+      margin-bottom: 12px;
+    }
+
+    .pi-likert-item {
+      border: 1px solid var(--pi-line);
+      border-radius: 6px;
+      padding: 12px;
+      margin-bottom: 10px;
+      background: #fafbfc;
+    }
+
+    .pi-likert-statement {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--pi-ink);
+      margin-bottom: 10px;
+    }
+
+    .pi-likert-options {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 14px;
+    }
+
+    .pi-likert-options label {
+      font-size: 13px;
+      color: var(--pi-ink2);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .pi-likert-footer {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 10px;
+    }
+
+    #piLikertError {
+      display: none;
+      font-size: 13px;
+      color: #b91c1c;
+    }
 </style>
 {% endblock %}
 
-{% block navitems %}
+{% set navitems %}
 <li class="nav-item">
     <a class="nav-link" href="/ns/books/published/{{ course.course_name }}/index.html">Back to {{ course.course_name }}</a>
 </li>
-{% endblock %}
+{% endset %}
 
 {% block content %}
-<div style="max-width:1170px; margin:0 auto; padding:0 15px;">
+<div id="peer_async_page" style="max-width:1170px; margin:0 auto; padding:0 15px;">
 {% include 'common/static_assets.html' %}
 {% include 'common/ebook_config.html' %}
 
 <script>
   document.body.classList.add('pi-async-loading');
+  // Hide correctness until the second vote is submitted
+  document.body.classList.add('pi-hide-feedback');
   window.ASYNC_LLM_ENABLED = {{ 'true' if llm_enabled else 'false' }};
   window.DISABLE_LLMTEST = true;
   window.PI_LLM_MODE = {{ 'true' if llm_enabled else 'false' }};
@@ -245,6 +327,8 @@
   eBookConfig.basecourse = "{{ course.base_course }}";
   eBookConfig.host = window.location.origin;
   eBookConfig.isLoggedIn = true;
+  eBookConfig.peer = true;
+  eBookConfig.peerMode = "async";
 </script>
 
 <div id="peer_async_root" data-div_id="{{ current_question.name if current_question else '' }}">
@@ -254,10 +338,10 @@
     \( {{ latex_macros|safe }} \)
 </div>
 
-<h2>Peer Instruction Question (After Class)</h2>
+<h1>Peer Instruction (After Class): {{ assignment_name }}</h1>
 
 {% if not all_done %}
-<div id="stepBanner" style="
+<div id="stepBanner" role="status" style="
   background: #4A9FDE;
   color: #fff;
   padding: 10px 16px;
@@ -266,33 +350,43 @@
   font-size: 16px;
   font-weight: bold;
 ">
-  <span style="opacity:1">●</span> <span style="opacity:0.4">●</span> <span style="opacity:0.4">●</span> &nbsp;&nbsp;Step 1 of 3: Answer the question
+  <span aria-hidden="true"><span style="opacity:1">●</span> <span style="opacity:0.4">●</span> <span style="opacity:0.4">●</span></span> &nbsp;&nbsp;Step 1 of 3: Answer the question
 </div>
 {% endif %}
 
 <div id="imessage">
-    <p>This page is meant for you to use <i>after</i> the inclass peer instruction is over.
+    <h2 class="sr-only">Instructions</h2>
+    <p>This page is meant for you to use <i>after</i> the inclass peer instruction is over.</p>
         <ol>
             <li>Answer the question as best you can.</li>
             <li>Then, in the space provided write a justification for your answer.</li>
             {% if llm_enabled %}
-            <li>Discuss the question with an LLM peer — explain your reasoning and respond to their questions.</li>
+            {% if async_mode == "analogies" %}
+            <li>Pick a setting you know well. You'll then discuss the question with an <strong>AI peer</strong> that explains things using examples from that setting.</li>
             {% else %}
-            <li>Read the justification or discussion.</li>
+            <li>Discuss the question with an <strong>AI peer</strong> — explain your reasoning and respond to its questions.</li>
+            {% endif %}
+            {% else %}
+            <li>Read what your classmates wrote about this question.</li>
             {% endif %}
             <li>Answer the question <strong>again.</strong>  Even if you are not changing your answer from the first time.</li>
         </ol>
-    </p>
+    {% if llm_enabled %}
+    <p class="pi-ai-note">The peer is a chatbot, not a real classmate, and it can be wrong. It asks
+        questions rather than giving answers, so it will keep going as long as you do. Chat as
+        long as it is useful, then vote again whenever you are ready.</p>
+    {% endif %}
 </div>
 
 <div class="row">
     {% if not all_done %}
     <div class="oneq col-md-6 runestone-sphinx">
+        <h2 class="sr-only">Question</h2>
         {{ current_question.htmlsrc|safe }}
     </div>
     {% else %}
     <div class="oneq col-md-6">
-        <h3>Congratulations, you have completed this assignment!</h3>
+        <h2>Congratulations, you have completed this assignment!</h2>
     </div>
     {% endif %}
 
@@ -302,34 +396,29 @@
       <div class="pi-panel" style="position:relative;">
 
         <div id="panelVote1Lock" style="position:absolute; inset:0; background:rgba(255,255,255,0.80); backdrop-filter:blur(1px); z-index:20; border-radius:6px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; text-align:center; padding:20px;">
-          <div style="font-size:15px; font-weight:600; color:var(--pi-ink);">Answer the question first</div>
+          <h2 style="font-size:15px; font-weight:600; color:var(--pi-ink); margin:0;">Answer the question first</h2>
           <div style="font-size:13px; color:var(--pi-ink3);">Submit your vote to unlock this panel.</div>
         </div>
 
-        <div class="pi-panel-head">
-          <span class="pi-panel-title">{% if llm_enabled %}Justify &amp; discuss your answer{% else %}Justify your answer{% endif %}</span>
-          <span class="pi-pick-chip">Your pick:&nbsp;<span id="current_answer">—</span></span>
+        {# inert until vote 1 is submitted, so screen readers skip what the lock covers #}
+        <div class="pi-panel-head pi-locked-content" inert>
+          <h2 class="pi-panel-title" aria-live="polite">{% if llm_enabled %}Justify &amp; discuss your answer{% else %}Justify your answer{% endif %}</h2>
+          <span class="pi-pick-chip" id="pi_pick_chip">Your pick:&nbsp;—</span>
         </div>
 
-        <div class="pi-tab-bar">
-          <button class="pi-tab active" id="piTab1Btn" onclick="showPiTab(1)">
-            <span class="pi-tab-num" id="piTabNum1">2</span>Your reasoning
-          </button>
-          <button class="pi-tab" id="piTab2Btn" onclick="showPiTab(2)">
-            <span class="pi-tab-num" id="piTabNum2">3</span>{% if llm_enabled %}Discuss with peer{% else %}Class responses{% endif %}
-          </button>
-        </div>
-
-        <div class="pi-pane" id="piTabBody1">
+        <div class="pi-pane pi-locked-content" id="piConversation" inert>
           <div class="pi-pane-lock" id="justificationOverlay">
             <div class="pi-pane-lock-title">Answer the question first</div>
             <div class="pi-pane-lock-sub">Submit your first vote to write your justification.</div>
           </div>
+
+          <div id="llmChat" role="log" aria-label="Discussion"></div>
+
           <div id="themePickerRow" style="display:none;">
             <div class="theme-picker">
               <div class="theme-head">
-                <span class="theme-label-text">Theme</span>
-                <span class="theme-hint">The LLM will frame examples around this.</span>
+                <span class="theme-label-text">Pick a familiar setting</span>
+                <span class="theme-hint">Your AI peer will explain this question using an example from whichever setting you pick. Choose one you know well.</span>
               </div>
               <div class="theme-select-wrap" id="themeSelectWrap">
                 <button class="theme-trigger placeholder" id="themeTrigger" type="button" aria-haspopup="listbox" aria-expanded="false">
@@ -340,34 +429,25 @@
               </div>
             </div>
           </div>
-          <p class="pi-reasoning-prompt">
-            Please explain why you chose <strong><span id="current_answer_prompt">—</span></strong>.
-          </p>
-          <textarea id="messageText" placeholder="Write your reasoning here…" disabled></textarea>
-          <div class="pi-reasoning-footer">
-            <button id="submitReflection" type="button" class="btn btn-primary" disabled>
-              {% if llm_enabled %}Continue to discussion →{% else %}Submit and see responses →{% endif %}
-            </button>
+          <div id="justificationComposer">
+            <p class="pi-reasoning-prompt">
+              Please explain why you chose <strong><span id="current_answer_prompt">—</span></strong>.
+            </p>
+            <textarea id="messageText" placeholder="Write your reasoning here…" disabled></textarea>
+            <div class="pi-reasoning-footer">
+              <button id="submitReflection" type="button" class="btn btn-primary" disabled>
+                {% if llm_enabled %}Send{% else %}Submit{% endif %}
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div id="piTabBody2" style="display:none;">
-          <div class="pi-pane-lock" id="piTab2Lock">
-            <div class="pi-pane-lock-title">Write your reasoning first</div>
-            <div class="pi-pane-lock-sub">{% if llm_enabled %}Once you submit, your LLM peer will respond.{% else %}Submit your reasoning to see how the class responded.{% endif %}</div>
-          </div>
-          <div class="pi-reasoning-bar" id="piReasoningBar" onclick="showPiTab(1)" title="Click to view your reasoning">
-            <span class="pi-reasoning-bar-label">Your reasoning</span>
-            <span class="pi-reasoning-bar-text" id="piReasoningBarText" title=""></span>
-          </div>
-          <div id="llmChat"></div>
-          <div class="pi-composer">
+          <div class="pi-composer" id="replyComposer" style="display:none;">
             <input id="llmReplyInput" class="form-control form-control-sm" type="text" placeholder="Reply…" />
             <button id="llmReplyBtn" class="btn btn-secondary btn-sm">Send</button>
           </div>
         </div>
 
-        <div class="pi-vote-bar" id="piVoteBar">
+        <div class="pi-vote-bar pi-locked-content" id="piVoteBar" inert>
           <div class="pi-vote-bar-inner">
             {% if llm_enabled %}
             <span class="pi-vote-disclaimer" id="llmDisclaimer">You are chatting with an LLM, not a real peer.</span>
@@ -375,6 +455,24 @@
             <span id="vote2Prompt" style="display:none; font-size:13px; color:var(--pi-ink3);">Submit your vote above to finish.</span>
           </div>
           <button id="readyVote2Btn" disabled onclick="enableSecondVoteAsync()">Vote again →</button>
+        </div>
+
+        <div class="pi-likert-panel" id="piLikertPanel">
+          <h3 class="pi-likert-title">Before you continue</h3>
+          <div class="pi-likert-sub">
+            Please answer the following questions before moving to the next question.
+          </div>
+
+          <form id="piLikertForm">
+            <div id="piLikertItems"></div>
+
+            <div class="pi-likert-footer">
+              <span id="piLikertError">Please answer every question.</span>
+              <button id="piLikertSubmit" type="button" class="btn btn-primary" disabled>
+                Submit responses
+              </button>
+            </div>
+          </form>
         </div>
 
       </div>
@@ -386,7 +484,7 @@
 {% if has_vote1 and has_reflection and llm_reply %}
 <hr>
 <div style="background:#f0f0f0; padding:10px; border-radius:4px;">
-  <strong>An LLM peer said:</strong>
+  <h2 style="font-size:16px; font-weight:bold; margin:0;">An LLM peer said:</h2>
   <p>{{ llm_reply }}</p>
 </div>
 {% endif %}
@@ -404,28 +502,9 @@
   window._vote2Enabled = false;
   window._vote1Locked = false;
 
-  function showPiTab(n) {
-    if (n === 2) {
-      const lock = document.getElementById('piTab2Lock');
-      if (lock && lock.style.display !== 'none') return;
-    }
-    const t1 = document.getElementById('piTabBody1');
-    const t2 = document.getElementById('piTabBody2');
-    const b1 = document.getElementById('piTab1Btn');
-    const b2 = document.getElementById('piTab2Btn');
-    if (n === 1) {
-      if (t1) t1.style.display = 'block';
-      if (t2) t2.style.display = 'none';
-      if (b1) b1.classList.add('active');
-      if (b2) b2.classList.remove('active');
-    } else {
-      if (t1) t1.style.display = 'none';
-      if (t2) t2.style.display = 'block';
-      if (b1) b1.classList.remove('active');
-      if (b2) b2.classList.add('active');
-      const chat = document.getElementById('llmChat');
-      if (chat) setTimeout(() => { chat.scrollTop = chat.scrollHeight; }, 30);
-    }
+  function showPiTab() {
+    const chat = document.getElementById('llmChat');
+    if (chat) setTimeout(() => { chat.scrollTop = chat.scrollHeight; }, 30);
   }
 
   function updateVoteBar(exchanges) {
@@ -456,6 +535,33 @@
     } catch (e) {
       console.warn("vote lock toggle failed", e);
     }
+  }
+
+  // After vote 2 the answer is locked in, but students can still click
+  // through the choices to see which are correct and read any feedback.
+  function enableAnswerExploration() {
+    const comp = window.componentMap[currentQuestion];
+    const fb = document.getElementById(currentQuestion + "_feedback");
+    if (!comp || !comp.optionArray || !fb) return;
+
+    if (typeof comp.enableInteraction === "function") comp.enableInteraction();
+    comp.optionArray.forEach((o) => { if (o.input) o.input.disabled = false; });
+    if (comp.submitButton) comp.submitButton.disabled = true;
+
+    const showFeedback = () => {
+      try {
+        comp.checkCurrentAnswer();
+        comp.renderFeedback();
+        fb.style.display = "";
+      } catch (e) {
+        console.warn("Could not render feedback", e);
+      }
+    };
+
+    comp.optionArray.forEach((o) => {
+      if (o.input) o.input.addEventListener("change", showFeedback);
+    });
+    showFeedback();
   }
 
   function lockVote1AndReflection() {
@@ -496,7 +602,7 @@
       label = hasNextQ ? "Done! Move to the next question." : "Done! You have completed this assignment.";
       bg = "#0E3D56";
     }
-    banner.innerHTML = dots(step > 3 ? 3 : step) + "&nbsp;&nbsp;" + label;
+    banner.innerHTML = '<span aria-hidden="true">' + dots(step > 3 ? 3 : step) + "</span>&nbsp;&nbsp;" + label;
     banner.style.background = bg;
   }
 
@@ -540,7 +646,6 @@
       window._piFeedbackObserver.disconnect();
       window._piFeedbackObserver = null;
     }
-    document.body.classList.remove("pi-hide-feedback");
   }
 
   function enableSecondVoteAsync() {
@@ -619,11 +724,30 @@ function appendMsg(role, text) {
   chat.scrollTop = chat.scrollHeight;
 }
 
+function appendYourReasoning(text) {
+  const chat = document.getElementById("llmChat");
+  const block = document.createElement("div");
+  block.className = "pi-your-reasoning";
+
+  const label = document.createElement("h3");
+  label.className = "pi-response-card-meta";
+  label.textContent = "Your reasoning";
+
+  const body = document.createElement("div");
+  body.className = "pi-response-card-text";
+  body.textContent = text;
+
+  block.appendChild(label);
+  block.appendChild(body);
+  chat.appendChild(block);
+}
+
 function showTypingIndicator() {
   const chat = document.getElementById("llmChat");
   const wrap = document.createElement("div");
   wrap.className = "pi-msg-wrap assistant";
   wrap.id = "piTypingIndicator";
+  wrap.setAttribute("aria-hidden", "true");
 
   const label = document.createElement("span");
   label.className = "pi-msg-label";
@@ -645,32 +769,37 @@ function hideTypingIndicator() {
 }
 
 function collapseJustification(text) {
+  // The justification is now the first message in the conversation, so swap
+  // the justification composer out for the reply composer.
+  const composer = document.getElementById('justificationComposer');
+  if (composer) composer.style.display = 'none';
+  const themeRow = document.getElementById('themePickerRow');
+  if (themeRow) themeRow.style.display = 'none';
+
+  const voteBar = document.getElementById('piVoteBar');
+  if (voteBar) voteBar.classList.add('no-gap');
+
+  // The picker is gone now, so name the theme the peer is talking in
+  if (window._selectedTheme) {
+    const theme = (window.PI_THEMES || []).find(t => t.id === window._selectedTheme);
+    const chat = document.getElementById('llmChat');
+    if (theme && chat && !document.getElementById('piThemeChip')) {
+      const chip = document.createElement('div');
+      chip.id = 'piThemeChip';
+      chip.className = 'pi-theme-chip';
+      chip.textContent = `Your peer will use examples from: ${theme.label}`;
+      chat.appendChild(chip);
+    }
+  }
+  const reply = document.getElementById('replyComposer');
+  if (reply) reply.style.display = '';
+
   const ta = document.getElementById('messageText');
-  const btn = document.getElementById('submitReflection');
-  const num1 = document.getElementById('piTabNum1');
   if (ta) ta.disabled = true;
-  if (btn) { btn.disabled = true; btn.textContent = '✓ Submitted'; }
-  if (num1) num1.classList.add('done');
+  const btn = document.getElementById('submitReflection');
+  if (btn) btn.disabled = true;
 
-  const bar = document.getElementById('piReasoningBar');
-  const barText = document.getElementById('piReasoningBarText');
-  if (bar) bar.classList.add('visible');
-  if (barText) {
-    const preview = text.length > 120 ? text.slice(0, 120) + '…' : text;
-    barText.textContent = preview;
-    barText.title = text;
-  }
-
-  const lock2 = document.getElementById('piTab2Lock');
-  if (lock2) lock2.style.display = 'none';
-
-  const num2 = document.getElementById('piTabNum2');
-  if (num2) {
-    num2.style.background = 'var(--pi-blue-soft)';
-    num2.style.color = 'var(--pi-blue-deep)';
-  }
-
-  showPiTab(2);
+  showPiTab();
   updateVoteBar(0);
 }
 
@@ -751,7 +880,11 @@ function collapseJustification(text) {
     const themeTrigEl = document.getElementById("themeTrigger");
     if (themeTrigEl) { themeTrigEl.disabled = true; themeTrigEl.style.pointerEvents = "none"; themeTrigEl.style.opacity = "0.6"; }
     collapseJustification(reflection);
-    appendMsg("user", reflection);
+    if (window.PI_LLM_MODE === true) {
+      appendMsg("user", reflection);
+    } else {
+      appendYourReasoning(reflection);
+    }
 
     const disclaimer = document.getElementById("llmDisclaimer");
     if (disclaimer) disclaimer.style.display = "block";
@@ -782,26 +915,110 @@ function collapseJustification(text) {
         </div>`;
       }
       if (spec.mess) {
-        const tmp = document.createElement('div');
-        tmp.innerHTML = spec.mess;
-        const items = tmp.querySelectorAll('li');
+        let items = spec.items || [];
+        const answers = spec.answers || [];
+        if (!items.length && spec.mess) {
+          const tmp = document.createElement('div');
+          tmp.innerHTML = spec.mess;
+          items = Array.from(tmp.querySelectorAll('li')).map(
+            li => li.textContent.replace(/^[^:]+said:\s*/i, '').trim()
+          );
+        }
+        //Keep each justification paired with the option it argued for
+        items = items.map((text, i) => ({ text: text, answer: answers[i] || "" }));
+
         if (items.length > 0) {
-          chat.innerHTML += `<div class="pi-responses-count-row">${items.length} classmate response${items.length === 1 ? '' : 's'}</div>`;
-          items.forEach((li, i) => {
-            const text = li.textContent.replace(/^[^:]+said:\s*/i, '').trim();
-            chat.innerHTML += `<div class="pi-response-card">
-              <div class="pi-response-card-meta">Classmate ${i + 1}</div>
-              <div class="pi-response-card-text">${text}</div>
-            </div>`;
-          });
+          // Class responses are a reference section, not part of the conversation
+          const panel = document.createElement('div');
+          panel.className = 'pi-class-responses';
+          chat.appendChild(panel);
+
+          if (spec.summary) {
+            const sum = document.createElement('div');
+            sum.className = 'pi-response-summary';
+            const meta = document.createElement('h3');
+            meta.className = 'pi-response-card-meta';
+            meta.textContent = 'AI summary of classmate responses';
+            const body = document.createElement('div');
+            body.className = 'pi-response-card-text';
+            body.textContent = spec.summary;
+            const note = document.createElement('div');
+            note.className = 'pi-summary-note';
+            note.textContent = 'Written by AI from the responses below. It can make mistakes.';
+            sum.appendChild(meta);
+            sum.appendChild(body);
+            sum.appendChild(note);
+            panel.appendChild(sum);
+          }
+
+          // Show a handful at random so students aren't buried in responses
+          const shuffled = items.slice();
+          for (let i = shuffled.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+          }
+          const INITIAL = 4;
+
+          const countRow = document.createElement('h3');
+          countRow.className = 'pi-responses-count-row';
+          countRow.textContent = `${items.length} classmate response${items.length === 1 ? '' : 's'}`;
+          panel.appendChild(countRow);
+
+          const renderCards = (list, startIdx) => {
+            list.forEach((item, i) => {
+              const card = document.createElement('div');
+              card.className = 'pi-response-card';
+              const meta = document.createElement('div');
+              meta.className = 'pi-response-card-meta';
+              meta.textContent = `Classmate ${startIdx + i + 1}`;
+              if (item.answer) {
+                const tag = document.createElement('span');
+                tag.className = 'pi-response-answer';
+                tag.textContent = `chose ${item.answer}`;
+                meta.appendChild(tag);
+              }
+              const body = document.createElement('div');
+              body.className = 'pi-response-card-text';
+              body.textContent = item.text;
+              card.appendChild(meta);
+              card.appendChild(body);
+              panel.appendChild(card);
+            });
+          };
+
+          renderCards(shuffled.slice(0, INITIAL), 0);
+
+          // Reveal another batch at a time rather than dumping the rest at once
+          let shown = INITIAL;
+          if (shuffled.length > shown) {
+            const moreBtn = document.createElement('button');
+            moreBtn.type = 'button';
+            moreBtn.className = 'btn btn-secondary btn-sm pi-show-more';
+            const labelMore = () => {
+              const left = shuffled.length - shown;
+              moreBtn.textContent = `Show ${Math.min(INITIAL, left)} more (${left} left)`;
+            };
+            labelMore();
+            moreBtn.addEventListener('click', function () {
+              const next = shuffled.slice(shown, shown + INITIAL);
+              renderCards(next, shown);
+              shown += next.length;
+              if (shown >= shuffled.length) {
+                moreBtn.remove();
+              } else {
+                labelMore();
+                panel.appendChild(moreBtn);
+              }
+            });
+            panel.appendChild(moreBtn);
+          }
         } else {
           chat.innerHTML += `<p class="pi-no-responses">${spec.mess}</p>`;
         }
       }
-      const replyInput = document.getElementById("llmReplyInput");
-      const replyBtn = document.getElementById("llmReplyBtn");
-      if (replyInput) replyInput.style.display = "none";
-      if (replyBtn) replyBtn.style.display = "none";
+      // No back-and-forth in the standard condition
+      const replyComposer = document.getElementById("replyComposer");
+      if (replyComposer) replyComposer.style.display = "none";
 
       const bar = document.getElementById("piVoteBar");
       if (bar) bar.classList.add("active");
@@ -830,6 +1047,7 @@ function collapseJustification(text) {
             div_id: currentQuestion,
             selected_answer: selected,
             messages: window._llmMessages,
+            reflection: reflection,
             theme_id: window._selectedTheme || "",
             analogy_mapping: window._analogyMapping || ""
           })
@@ -977,7 +1195,13 @@ function enableChat(reflection, selected) {
     var user = "{{ user.username }}";
     var currentQuestion = "{{ current_question.name if current_question else '' }}";
     document.addEventListener("DOMContentLoaded", function (event) {
-        setTimeout(connect, 1000);
+        // No connect() here on purpose.  Async peer instruction has no live
+        // session to follow: the socket only ever carried an instructor's
+        // broadcasts, which this page ignores (peer.js skips the catch-up
+        // fetch whenever PI_ASYNC_MODE is set) and which would misfire here if
+        // a synchronous session happened to be running in the same course.
+        // Opening it anyway just meant a student working alone -- at any hour --
+        // held a socket that had nothing to deliver.
         const ta = document.getElementById("messageText");
         if (ta) ta.value = "";
     });
@@ -987,6 +1211,32 @@ function enableChat(reflection, selected) {
     var studentSubmittedVote2 = false;
     var vote2done = false;
     var llmUserMessageCount = 0;
+    // Likert is opt-in per course via the enable_likert course attribute.
+    window.PI_ENABLE_LIKERT = {{ 'true' if enable_likert else 'false' }};
+    var likertSubmitted = !window.PI_ENABLE_LIKERT;
+
+window.PI_LIKERT_STATEMENTS = [
+    {
+        id: "back_and_forth",
+        text: "This experience felt like a back-and-forth exchange."
+    },
+    {
+        id: "both_sides_contributing",
+        text: "I felt like both sides were contributing to the conversation."
+    },
+    {
+        id: "built_explanation",
+        text: "This experience helped me build my own explanation of the concept."
+    }
+];
+
+window.PI_LIKERT_CHOICES = [
+    { value: 5, label: "Strongly Agree" },
+    { value: 4, label: "Agree" },
+    { value: 3, label: "Neutral" },
+    { value: 2, label: "Disagree" },
+    { value: 1, label: "Strongly Disagree" }
+];
     var nextQuestionNumber = {{ nextQnum }};
     var assignId = '{{ assignment_id }}';
     window.PI_IS_LAST_QUESTION = {{ 'true' if is_last_question else 'false' }};
@@ -1037,27 +1287,226 @@ function enableChat(reflection, selected) {
     }
 
     function enableNextQuestionBtn() {
-        const wrapper = document.getElementById("nextQuestionWrapper");
-        const btn = document.getElementById("nextQuestionSubmit");
-        if (!wrapper || !btn) return;
+    const wrapper = document.getElementById("nextQuestionWrapper");
+    const btn = document.getElementById("nextQuestionSubmit");
+    if (!wrapper || !btn) return;
+
+    btn.onclick = function() {
+        if (!studentSubmittedVote2 || !likertSubmitted) {
+            updateNextQuestionBtnState();
+            return;
+        }
+
+        const form = document.createElement("form");
+        form.method = "get";
+        form.action = "/assignment/peer/student/async";
+
+        const aid = document.createElement("input");
+        aid.type = "hidden";
+        aid.name = "assignment_id";
+        aid.value = window.PI_ASSIGNMENT_ID;
+
+        const qnum = document.createElement("input");
+        qnum.type = "hidden";
+        qnum.name = "question_num";
+        qnum.value = window.PI_NEXT_QNUM;
+
+        form.appendChild(aid);
+        form.appendChild(qnum);
+        document.body.appendChild(form);
+        form.submit();
+    };
+
+    updateNextQuestionBtnState();
+}
+  function resetLikertPanel() {
+    likertSubmitted = !window.PI_ENABLE_LIKERT;
+
+    const panel = document.getElementById("piLikertPanel");
+    const items = document.getElementById("piLikertItems");
+    const submit = document.getElementById("piLikertSubmit");
+    const error = document.getElementById("piLikertError");
+
+    if (panel) panel.classList.remove("visible");
+    if (items) items.innerHTML = "";
+    if (submit) submit.disabled = true;
+    if (error) error.style.display = "none";
+}
+function renderLikertPanel() {
+    const items = document.getElementById("piLikertItems");
+    if (!items) return;
+
+    items.innerHTML = "";
+
+    window.PI_LIKERT_STATEMENTS.forEach(function(statement, index) {
+        const item = document.createElement("div");
+        item.className = "pi-likert-item";
+
+        const statementText = document.createElement("div");
+        statementText.className = "pi-likert-statement";
+        statementText.id = "likert_text_" + statement.id;
+        statementText.textContent = statement.text;
+
+        const options = document.createElement("div");
+        options.className = "pi-likert-options";
+        options.setAttribute("role", "radiogroup");
+        options.setAttribute("aria-labelledby", statementText.id);
+
+        window.PI_LIKERT_CHOICES.forEach(function(choice) {
+            const label = document.createElement("label");
+
+            const input = document.createElement("input");
+            input.type = "radio";
+            input.name = "likert_" + statement.id;
+            input.value = choice.value;
+            input.setAttribute("data-statement-id", statement.id);
+            input.setAttribute("data-statement-text", statement.text);
+            input.setAttribute("data-choice-label", choice.label);
+
+            input.addEventListener("change", updateLikertSubmitState);
+
+            label.appendChild(input);
+            label.appendChild(document.createTextNode(choice.label));
+            options.appendChild(label);
+        });
+
+        item.appendChild(statementText);
+        item.appendChild(options);
+        items.appendChild(item);
+    });
+}
+
+function updateLikertSubmitState() {
+    const submit = document.getElementById("piLikertSubmit");
+    if (!submit) return;
+
+    const allAnswered = window.PI_LIKERT_STATEMENTS.every(function(statement) {
+        return !!document.querySelector(
+            `input[name="likert_${statement.id}"]:checked`
+        );
+    });
+
+    submit.disabled = !allAnswered;
+
+    const error = document.getElementById("piLikertError");
+    if (error && allAnswered) {
+        error.style.display = "none";
+    }
+}
+
+function showLikertPanel() {
+    renderLikertPanel();
+
+    const conversation = document.getElementById("piConversation");
+    const voteBar = document.getElementById("piVoteBar");
+    const likertPanel = document.getElementById("piLikertPanel");
+
+    const panelTitle = document.querySelector(".pi-panel-title");
+    const pickChip = document.querySelector(".pi-pick-chip");
+
+    if (conversation) conversation.style.display = "none";
+    if (voteBar) voteBar.style.display = "none";
+
+    if (panelTitle) panelTitle.textContent = "Final reflection";
+    if (pickChip) pickChip.style.display = "none";
+
+    if (likertPanel) {
+        likertPanel.classList.add("visible");
+    }
+
+    updateNextQuestionBtnState();
+}
+
+function collectLikertResponses() {
+    return window.PI_LIKERT_STATEMENTS.map(function(statement) {
+        const selected = document.querySelector(
+            `input[name="likert_${statement.id}"]:checked`
+        );
+
+        return {
+            statement_id: statement.id,
+            statement: statement.text,
+            value: selected ? Number(selected.value) : null,
+            label: selected ? selected.getAttribute("data-choice-label") : null
+        };
+    });
+}
+
+function logLikertResponses() {
+    const responses = collectLikertResponses();
+
+    if (typeof logPeerEvent === "function") {
+        logPeerEvent({
+            sid: eBookConfig.username,
+            div_id: currentQuestion,
+            event: "pi_likert",
+            act: JSON.stringify({
+                pi_attempt_id: getPiAttemptId(),
+                responses: responses
+            }),
+            course_name: eBookConfig.course,
+        });
+    }
+}
+
+function updateNextQuestionBtnState() {
+    const wrapper = document.getElementById("nextQuestionWrapper");
+    const btn = document.getElementById("nextQuestionSubmit");
+    if (!wrapper || !btn) return;
+
+    const canContinue = studentSubmittedVote2 && likertSubmitted;
+
+    if (canContinue) {
         wrapper.style.cursor = "auto";
         wrapper.removeAttribute("data-tooltip");
         btn.disabled = false;
-        btn.onclick = function() {
-            const form = document.createElement("form");
-            form.method = "get";
-            form.action = "/assignment/peer/student/async";
-            const aid = document.createElement("input");
-            aid.type = "hidden"; aid.name = "assignment_id"; aid.value = window.PI_ASSIGNMENT_ID;
-            const qnum = document.createElement("input");
-            qnum.type = "hidden"; qnum.name = "question_num"; qnum.value = window.PI_NEXT_QNUM;
-            form.appendChild(aid); form.appendChild(qnum);
-            document.body.appendChild(form); form.submit();
-        };
+    } else {
+        wrapper.style.cursor = "not-allowed";
+        wrapper.setAttribute(
+            "data-tooltip",
+            studentSubmittedVote2
+                ? "Complete the Likert questions to continue"
+                : "Complete both votes to continue"
+        );
+        btn.disabled = true;
     }
+}
 
+function bindLikertSubmitHandler() {
+    const submit = document.getElementById("piLikertSubmit");
+    const error = document.getElementById("piLikertError");
+    if (!submit) return;
+
+    submit.addEventListener("click", function() {
+        const allAnswered = window.PI_LIKERT_STATEMENTS.every(function(statement) {
+            return !!document.querySelector(
+                `input[name="likert_${statement.id}"]:checked`
+            );
+        });
+
+        if (!allAnswered) {
+            if (error) error.style.display = "inline";
+            return;
+        }
+
+        likertSubmitted = true;
+        logLikertResponses();
+
+        submit.disabled = true;
+        submit.textContent = "✓ Submitted";
+
+        document
+            .querySelectorAll("#piLikertPanel input")
+            .forEach(input => input.disabled = true);
+
+        updateStepBanner(4);
+        updateNextQuestionBtnState();
+    });
+}
     $(document).on("runestone:login-complete", function () {
         llmUserMessageCount = 0;
+        resetLikertPanel();
+        bindLikertSubmitHandler();
         const clearComp = function(comp) {
             comp.restoreAnswers = function() {};
             try { localStorage.removeItem(comp.localStorageKey()); } catch(e) {}
@@ -1118,7 +1567,15 @@ function enableChat(reflection, selected) {
             }
             const currAnswer = window.componentMap[currentQuestion].answer;
             const sAnswer = answerToString(currAnswer);
-            $("#current_answer").html(sAnswer);
+            // Keep the first vote on screen
+            if (window._vote2Enabled && window._pickVote1) {
+              $("#pi_pick_chip").html(
+                "Vote 1:&nbsp;" + window._pickVote1 + " &nbsp;&middot;&nbsp; Vote 2:&nbsp;" + sAnswer
+              );
+            } else {
+              window._pickVote1 = sAnswer;
+              $("#pi_pick_chip").html("Your pick:&nbsp;" + sAnswer);
+            }
             $("#current_answer_prompt").html(sAnswer);
 
             if (typeof logPeerEvent === "function") {
@@ -1153,6 +1610,7 @@ function enableChat(reflection, selected) {
               window._hasVote1 = true;
               const panelLock = document.getElementById("panelVote1Lock");
               if (panelLock) panelLock.style.display = "none";
+              document.querySelectorAll(".pi-locked-content").forEach(el => el.removeAttribute("inert"));
               setReflectionPanelEnabled(true);
               return;
             }
@@ -1162,17 +1620,18 @@ function enableChat(reflection, selected) {
               studentVoteCount = 2;
               studentSubmittedVote2 = true;
               window._vote2Enabled = false;
-              updateStepBanner(4);
+
+              setVoteInputsLocked(true);
+              stopFeedbackGuard();
+              document.body.classList.remove("pi-hide-feedback");
+              setTimeout(enableAnswerExploration, 0);
+
+              if (!window.PI_ENABLE_LIKERT) {
+                updateStepBanner(4);
+              }
               enableNextQuestionBtn();
-            }
-            if (studentSubmittedVote2) {
-              try {
-                const comp = window.componentMap[currentQuestion];
-                if (comp && typeof comp.showFeedback === "function") {
-                  comp.showFeedback();
-                }
-              } catch (e) {
-                console.warn("Could not show correctness feedback", e);
+              if (window.PI_ENABLE_LIKERT) {
+                showLikertPanel();
               }
             }
           });
@@ -1204,11 +1663,25 @@ function enableChat(reflection, selected) {
         btn.type = "button";
         btn.setAttribute("role", "option");
         btn.setAttribute("data-theme-id", t.id);
-        btn.textContent = t.label;
+        if (t.description) {
+          const nameEl = document.createElement("span");
+          nameEl.className = "tm-opt-name";
+          nameEl.textContent = t.label;
+          const descEl = document.createElement("span");
+          descEl.className = "tm-opt-desc";
+          descEl.textContent = t.description;
+          btn.appendChild(nameEl);
+          btn.appendChild(descEl);
+        } else {
+          btn.textContent = t.label;
+        }
         btn.addEventListener("click", function() {
           document.querySelectorAll(".tm-opt").forEach(o => o.classList.remove("selected"));
           btn.classList.add("selected");
           window._selectedTheme = t.id;
+          // Drop any cached mapping from a previous theme so the backend
+          // regenerates it for the newly-chosen theme
+          window._analogyMapping = "";
           ttLabelEl.textContent = t.label;
           themeTriggerBtn.classList.remove("placeholder", "invalid");
           closeThemeMenu();

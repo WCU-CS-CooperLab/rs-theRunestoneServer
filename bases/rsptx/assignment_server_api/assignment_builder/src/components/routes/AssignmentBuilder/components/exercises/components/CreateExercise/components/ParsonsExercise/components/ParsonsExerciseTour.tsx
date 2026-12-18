@@ -1,8 +1,9 @@
+import { Button } from "@mantine/core";
 import { driver, DriveStep, Driver } from "driver.js";
 import "driver.js/dist/driver.css";
-import { Button } from "primereact/button";
 import React, { FC, useCallback, useEffect, useRef } from "react";
 
+import { Icon } from "@/components/ui/Icon";
 import { ParsonsBlock } from "@/utils/preview/parsonsPreview";
 
 import { ParsonsMode } from "../ParsonsExercise";
@@ -32,17 +33,20 @@ export interface ParsonsExerciseTourProps {
     adaptive?: boolean;
   };
   onModeChange: (mode: ParsonsMode) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   updateFormData: (key: string, value: any) => void;
 }
 
 const waitForElement = (selector: string, timeout = 1500): Promise<Element | null> =>
   new Promise((resolve) => {
     const el = document.querySelector(selector);
+
     if (el) return resolve(el);
 
     const start = Date.now();
     const interval = setInterval(() => {
       const found = document.querySelector(selector);
+
       if (found || Date.now() - start > timeout) {
         clearInterval(interval);
         resolve(found);
@@ -84,6 +88,7 @@ export const ParsonsExerciseTour: FC<ParsonsExerciseTourProps> = ({
 
   const restoreSnapshot = useCallback(() => {
     const snap = snapshotRef.current;
+
     if (!snap) return;
 
     onModeChange(snap.mode);
@@ -98,12 +103,13 @@ export const ParsonsExerciseTour: FC<ParsonsExerciseTourProps> = ({
     isTouringRef.current = false;
 
     document
-      .querySelectorAll(".p-overlaypanel, .p-dropdown-panel")
+      .querySelectorAll(".mantine-Popover-dropdown, .mantine-Select-dropdown")
       .forEach((el) => ((el as HTMLElement).style.display = "none"));
   }, [onModeChange, updateFormData]);
 
   const ensureBlockExists = useCallback(async () => {
     const blocks = formData.blocks ?? [];
+
     if (blocks.length === 0) {
       updateFormData("blocks", [{ ...DEMO_BLOCK }]);
       await nextTick();
@@ -112,13 +118,16 @@ export const ParsonsExerciseTour: FC<ParsonsExerciseTourProps> = ({
 
   const ensureDemoContent = useCallback(async () => {
     const blocks = formData.blocks ?? [];
+
     if (blocks.length === 0) {
       updateFormData("blocks", [{ ...DEMO_BLOCK }]);
       await nextTick();
     } else {
       const first = blocks[0];
+
       if (first.content.split("\n").length < 2) {
         const updated = [...blocks];
+
         updated[0] = { ...first, content: "print('Hello')\nprint('World')" };
         updateFormData("blocks", updated);
         await nextTick();
@@ -201,6 +210,8 @@ export const ParsonsExerciseTour: FC<ParsonsExerciseTourProps> = ({
       },
       ...(stepBehaviors[idx] && { onHighlightStarted: stepBehaviors[idx] })
     }));
+    // TODO(eslint): Audit the complete dependency list without changing current behavior.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, formData, onModeChange, updateFormData, ensureBlockExists, ensureDemoContent]);
 
   const startTour = useCallback(() => {
@@ -241,14 +252,15 @@ export const ParsonsExerciseTour: FC<ParsonsExerciseTourProps> = ({
 
   return (
     <Button
-      label="Tour"
-      icon="pi pi-question-circle"
+      leftSection={<Icon name="question-circle" size={14} />}
       className={styles.addBlockButton}
-      size="small"
-      severity="help"
-      outlined
+      size="xs"
+      variant="outline"
+      color="grape"
       onClick={startTour}
       data-tour="tour-trigger-btn"
-    />
+    >
+      Tour
+    </Button>
   );
 };

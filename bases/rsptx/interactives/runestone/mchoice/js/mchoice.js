@@ -12,7 +12,12 @@
 ==========================================*/
 
 import RunestoneBase from "../../common/js/runestonebase.js";
-//import "./../styles/runestone-custom-sphinx-bootstrap.css";
+import { escapeHtml } from "../../common/js/domutil.js";
+import {
+    disableMathJaxTabStops,
+    getAccessibleElementText,
+} from "../../common/js/mathjax-a11y.js";
+//import "./../styles/runestone.css";
 import "../css/mchoice.css";
 
 // MC constructor
@@ -30,7 +35,9 @@ export default class MultipleChoice extends RunestoneBase {
         }
         this.children = this.origElem.childNodes;
         this.random = false;
-        if (this.parseBooleanAttribute(this.origElem, "data-random")) {
+        if (eBookConfig.peer) {
+            this.random = false;
+        } else if (this.parseBooleanAttribute(this.origElem, "data-random")) {
             this.random = true;
         }
         this.correct = null;
@@ -48,10 +55,12 @@ export default class MultipleChoice extends RunestoneBase {
         this.createMCForm();
         this.addCaption("runestone");
         this.checkServer("mChoice", true);
-        // https://docs.mathjax.org/en/latest/options/startup/startup.html
-        // https://docs.mathjax.org/en/latest/web/configuration.html#startup-action
-        // runestoneMathReady is defined in the preamble for all PTX authored books
-        this.queueMathJax(this.containerDiv);
+        // queueMathJax waits for page-level MathJax readiness when configured,
+        // then updates option labels from the rendered content.
+        this.queueMathJax(this.containerDiv).then(() => {
+            this.updateMathJaxOptionLabels();
+            this.disableOptionMathJaxTabStops();
+        });
         if (typeof Prism !== "undefined") {
             Prism.highlightAllUnder(this.containerDiv);
         }
@@ -65,7 +74,9 @@ export default class MultipleChoice extends RunestoneBase {
         // Old HTML format had question inside ul
         // Newer format has a div.exercise-statement that is a part of the ul's parent
         // Check for newer format...
-        const exStatement = this.origElem.parentElement.querySelector('.exercise-statement');
+        const exStatement = this.origElem.parentElement.querySelector(
+            ".exercise-statement",
+        );
         if (exStatement) {
             this.question = exStatement;
         } else {
@@ -89,7 +100,10 @@ export default class MultipleChoice extends RunestoneBase {
         var ChildAnswerList = [];
         for (var i = 0; i < this.children.length; i++) {
             const child = this.children[i];
-            if (child.nodeType === Node.ELEMENT_NODE && child.matches("[data-component=answer]")) {
+            if (
+                child.nodeType === Node.ELEMENT_NODE &&
+                child.matches("[data-component=answer]")
+            ) {
                 ChildAnswerList.push(child);
             }
         }
@@ -113,7 +127,10 @@ export default class MultipleChoice extends RunestoneBase {
     findFeedbacks() {
         for (var i = 0; i < this.children.length; i++) {
             const child = this.children[i];
-            if (child.nodeType === Node.ELEMENT_NODE && child.matches("[data-component=feedback]")) {
+            if (
+                child.nodeType === Node.ELEMENT_NODE &&
+                child.matches("[data-component=feedback]")
+            ) {
                 this.feedbackList.push(child.innerHTML);
             }
         }
@@ -155,7 +172,9 @@ export default class MultipleChoice extends RunestoneBase {
         this.containerDiv.appendChild(this.questionDiv);
         const origClass = this.origElem.getAttribute("class");
         if (origClass) {
-            this.containerDiv.classList.add(...origClass.split(" ").filter(Boolean));
+            this.containerDiv.classList.add(
+                ...origClass.split(" ").filter(Boolean),
+            );
         }
         this.containerDiv.classList.add("mchoice");
         this.containerDiv.id = this.divid;
@@ -166,16 +185,21 @@ export default class MultipleChoice extends RunestoneBase {
         this.optsForm.id = this.divid + "_form";
         this.optsForm.method = "get";
         this.optsForm.action = "";
-        this.optsForm.onsubmit = function () { return false; };
-        // Add fieldset and legend for accessibility
+        this.optsForm.onsubmit = function () {
+            return false;
+        };
+        // Add fieldset and legend for accessibility - legend must come before the options
+        // so screen readers read the legend first.
         this.optsFieldSet = document.createElement("fieldset");
-        this.optsFieldSet.setAttribute("role", "radiogroup");
-        this.optsFieldSet.setAttribute("aria-labelledby", this.divid + "_prompt");
+        this.optsFieldSet.setAttribute(
+            "role",
+            this.multipleanswers ? "group" : "radiogroup",
+        );
+        this.optsFieldSet.setAttribute(
+            "aria-labelledby",
+            this.divid + "_prompt",
+        );
         this.optsForm.appendChild(this.optsFieldSet);
-        // generate form options
-        this.renderMCFormOpts();
-        this.renderMCFormButtons();
-        // Append the form to the container
         let legend = document.createElement("legend");
         if (this.multipleanswers) {
             legend.textContent = "Choose all that apply";
@@ -183,16 +207,17 @@ export default class MultipleChoice extends RunestoneBase {
             legend.textContent = "Choose one";
         }
         this.optsFieldSet.appendChild(legend);
+        // generate form options
+        this.renderMCFormOpts();
+        this.renderMCFormButtons();
+        // Append the form to the container
         this.containerDiv.appendChild(this.optsForm);
     }
 
     renderMCFormOpts() {
-        // creates input DOM elements
-        this.optionArray = []; // array with an object for each option containing the input and label for that option
-        var input_type = "radio";
-        if (this.multipleanswers) {
-            input_type = "checkbox";
-        }
+        // Creates input DOM elements.
+        this.optionArray = []; // Array with an object for each option containing its input and content div.
+        const inputType = this.multipleanswers ? "checkbox" : "radio";
         // this.indexArray is used to index through the answers
         // it is just 0-n normally, but the order is shuffled if the random option is present
         this.indexArray = [];
@@ -208,32 +233,75 @@ export default class MultipleChoice extends RunestoneBase {
         };
         for (var j = 0; j < this.answerList.length; j++) {
             var k = this.indexArray[j];
-            var optid = this.divid + "_opt_" + k;
-            // Create the label for the input
-            var label = document.createElement("label");
-            label.className = "mchoice-option";
-            // If the content begins with a ``<p>``, put the label inside of it. (Sphinx 2.0 puts all content in a ``<p>``, while Sphinx 1.8 doesn't).
-            var content = this.answerList[k].content;
-            var prefix = "";
-            if (content.startsWith("<p>")) {
-                prefix = "<p>";
-                content = content.slice(3);
-            }
-            label.innerHTML =
-                `${prefix}<input type="${input_type}" name="group1" value="${k}" id="${optid}" class="mchoice-input">` +
-                `${String.fromCharCode("A".charCodeAt(0) + j)}. ${content}`;
-            // create the object to store in optionArray
-            var inputEl = label.querySelector("input");
-            var optObj = {
-                input: inputEl,
-                label: label,
-            };
-            optObj.input.onclick = answerFunc;
+            const optObj = this.createMCOption(k, j, inputType, answerFunc);
 
             this.optionArray.push(optObj);
             // add the option to the form
-            this.optsFieldSet.appendChild(label);
+            this.optsFieldSet.appendChild(optObj.label);
         }
+    }
+
+    createMCOption(answerIndex, displayIndex, inputType, answerFunc) {
+        const optionId = this.divid + "_opt_" + answerIndex;
+        const optionLetter = String.fromCharCode(
+            "A".charCodeAt(0) + displayIndex,
+        );
+        const content = this.answerList[answerIndex].content;
+        const label = document.createElement("label");
+        label.className = "mchoice-option";
+
+        let input;
+        let accessibleText;
+        let visibleContent;
+        if (this.containsMathJax(content)) {
+            input = document.createElement("input");
+            input.type = inputType;
+            input.name = "group1";
+            input.value = answerIndex;
+            input.id = optionId;
+            input.className = "mchoice-input";
+
+            accessibleText = document.createElement("span");
+            accessibleText.className = "visuallyhidden";
+            accessibleText.textContent = `Option ${optionLetter}. Content follows.`;
+
+            visibleContent = document.createElement("span");
+            visibleContent.innerHTML = `${optionLetter}. ${content}`;
+            label.append(input, accessibleText, visibleContent);
+        } else {
+            let labelContent = content;
+            let prefix = "";
+            if (labelContent.startsWith("<p>")) {
+                prefix = "<p>";
+                labelContent = labelContent.slice(3);
+            }
+            label.innerHTML =
+                `${prefix}<input type="${inputType}" name="group1" value="${answerIndex}" id="${optionId}" class="mchoice-input">` +
+                `${optionLetter}. ${labelContent}`;
+            input = label.querySelector("input");
+        }
+
+        input.onclick = answerFunc;
+        return { input, label, accessibleText, visibleContent };
+    }
+
+    updateMathJaxOptionLabels() {
+        for (const option of this.optionArray) {
+            if (!option.accessibleText) {
+                continue;
+            }
+            option.accessibleText.textContent =
+                `Option ${getAccessibleElementText(option.visibleContent)}`;
+            option.visibleContent.setAttribute("aria-hidden", "true");
+        }
+    }
+
+    containsMathJax(content) {
+        return /MathJax|mjx-container|process-math/.test(content);
+    }
+
+    disableOptionMathJaxTabStops() {
+        disableMathJaxTabStops(this.containerDiv, [".mchoice-option"]);
     }
 
     renderMCFormButtons() {
@@ -250,7 +318,7 @@ export default class MultipleChoice extends RunestoneBase {
                 function () {
                     this.processMCMASubmission(true);
                 }.bind(this),
-                false
+                false,
             );
         } else {
             this.submitButton.addEventListener(
@@ -259,7 +327,7 @@ export default class MultipleChoice extends RunestoneBase {
                     ev.preventDefault();
                     this.processMCMFSubmission(true);
                 }.bind(this),
-                false
+                false,
             );
         } // end else
         this.optsForm.appendChild(this.submitButton);
@@ -276,7 +344,7 @@ export default class MultipleChoice extends RunestoneBase {
                 function () {
                     this.compareAnswers(this.divid);
                 }.bind(this),
-                false
+                false,
             );
             this.optsForm.appendChild(this.compareButton);
         }
@@ -353,7 +421,9 @@ export default class MultipleChoice extends RunestoneBase {
                     answers = storedData.answer.split(",");
                 } catch (err) {
                     // error while parsing; likely due to bad value stored in storage
-                    console.log(`Error parsing stored mchoice data for ${this.divid}: ${err.message}`);
+                    console.log(
+                        `Error parsing stored mchoice data for ${this.divid}: ${err.message}`,
+                    );
                     error = true;
                 }
                 if (error || storedData.timestamp < eBookConfig.termStartDate) {
@@ -390,7 +460,7 @@ export default class MultipleChoice extends RunestoneBase {
         };
         localStorage.setItem(
             this.localStorageKey(),
-            JSON.stringify(storageObj)
+            JSON.stringify(storageObj),
         );
     }
 
@@ -415,13 +485,16 @@ export default class MultipleChoice extends RunestoneBase {
             }
         } else {
             // acknowledge submission
-            if (eBookConfig.peer &&
+            if (
+                eBookConfig.peer &&
                 eBookConfig.peerMode === "async" &&
                 typeof studentVoteCount !== "undefined" &&
-                studentVoteCount > 1) {
+                studentVoteCount > 1
+            ) {
                 this.renderMCMAFeedBack();
             } else {
-                this.feedBackDiv.innerHTML = "<p>Your answer has been recorded</p>";
+                this.feedBackDiv.innerHTML =
+                    "<p>Your answer has been recorded</p>";
                 this.feedBackDiv.className = "alert alert-info";
             }
         }
@@ -437,7 +510,7 @@ export default class MultipleChoice extends RunestoneBase {
         var buttonObjs = this.optsForm.elements.group1;
         for (var i = 0; i < buttonObjs.length; i++) {
             if (buttonObjs[i].checked) {
-                given = buttonObjs[i].value;
+                given = parseInt(buttonObjs[i].value, 10);
                 this.givenArray.push(given);
                 this.feedbackString += `<li value="${i + 1}">${this.feedbackList[i]
                     }</li>`;
@@ -445,7 +518,7 @@ export default class MultipleChoice extends RunestoneBase {
                 this.singlefeedback = this.feedbackList[i];
             }
         }
-        this.givenArray.sort();
+        this.givenArray.sort((a, b) => a - b);
     }
 
     checkCurrentAnswer() {
@@ -520,7 +593,7 @@ export default class MultipleChoice extends RunestoneBase {
         let data = {
             event: "mChoice",
             act: logAnswer,
-            answer: answer,
+            answer: answer.toString(),
             correct: correct,
             div_id: this.divid,
         };
@@ -543,11 +616,10 @@ export default class MultipleChoice extends RunestoneBase {
         var numNeeded = this.correctList.length;
         var feedbackText = this.feedbackString;
         if (this.correct) {
-            this.feedBackDiv.innerHTML = `✔️ <ol type="A">${feedbackText}</ul>`;
+            this.feedBackDiv.innerHTML = `<span class="visuallyhidden">Feedback: Correct</span><span class="material-symbols-outlined mchoice-feedback-icon" aria-hidden="true">check_circle</span> <ol type="A">${feedbackText}</ol>`;
             this.feedBackDiv.className = "alert alert-info";
         } else {
-            this.feedBackDiv.innerHTML =
-                `✖️ You gave ${numGiven} ${answerStr} and got ${numCorrect} correct of ${numNeeded} needed.<ol type="A">${feedbackText}</ul>`;
+            this.feedBackDiv.innerHTML = `<span class="visuallyhidden">Feedback: Incorrect</span><span class="material-symbols-outlined mchoice-feedback-icon" aria-hidden="true">error</span> You gave ${numGiven} ${answerStr} and got ${numCorrect} correct of ${numNeeded} needed.<ol type="A">${feedbackText}</ol>`;
             this.feedBackDiv.className = "alert alert-danger";
         }
         this.queueMathJax(this.feedBackDiv);
@@ -570,13 +642,16 @@ export default class MultipleChoice extends RunestoneBase {
                 this.enableMCComparison();
             }
         } else {
-            if (eBookConfig.peer &&
+            if (
+                eBookConfig.peer &&
                 eBookConfig.peerMode === "async" &&
                 typeof studentVoteCount !== "undefined" &&
-                studentVoteCount > 1) {
+                studentVoteCount > 1
+            ) {
                 this.renderMCMAFeedBack();
             } else {
-                this.feedBackDiv.innerHTML = "<p>Your answer has been recorded</p>";
+                this.feedBackDiv.innerHTML =
+                    "<p>Your answer has been recorded</p>";
                 this.feedBackDiv.className = "alert alert-info";
             }
         }
@@ -597,7 +672,9 @@ export default class MultipleChoice extends RunestoneBase {
 
     async logMCMFsubmission(sid) {
         // If there's no answer provided (the array is empty), use a blank for the answer.
-        var answer = this.givenArray[0] || "";
+        // Note: use an explicit length check -- answer index 0 (the first choice in
+        // source order) is falsy, so `this.givenArray[0] || ""` would wrongly blank it out.
+        var answer = this.givenArray.length > 0 ? this.givenArray[0] : "";
         var correct =
             this.givenArray[0] == this.correctIndexList[0] ? "T" : "F";
         var logAnswer =
@@ -605,7 +682,7 @@ export default class MultipleChoice extends RunestoneBase {
         let data = {
             event: "mChoice",
             act: logAnswer,
-            answer: answer,
+            answer: answer.toString(),
             correct: correct,
             div_id: this.divid,
         };
@@ -623,13 +700,13 @@ export default class MultipleChoice extends RunestoneBase {
         let feedbackText = this.singlefeedback;
 
         if (correct) {
-            this.feedBackDiv.innerHTML = "✔️ " + feedbackText;
-            this.feedBackDiv.className = "alert alert-info"; // use blue for better red/green blue color blindness
+            this.feedBackDiv.innerHTML = `<span class="visuallyhidden">Feedback: Correct</span><span class="material-symbols-outlined mchoice-feedback-icon" aria-hidden="true">check_circle</span> ` + feedbackText;
+            this.feedBackDiv.className = "alert alert-info";
         } else {
             if (feedbackText == null) {
                 feedbackText = "";
             }
-            this.feedBackDiv.innerHTML = "✖️ " + feedbackText;
+            this.feedBackDiv.innerHTML = `<span class="visuallyhidden">Feedback: Incorrect</span><span class="material-symbols-outlined mchoice-feedback-icon" aria-hidden="true">error</span> ` + feedbackText;
             this.feedBackDiv.className = "alert alert-danger";
         }
         this.queueMathJax(this.feedBackDiv);
@@ -647,9 +724,9 @@ export default class MultipleChoice extends RunestoneBase {
         for (var i in data) {
             res +=
                 "<tr><td>" +
-                data[i][0] +
+                escapeHtml(data[i][0]) +
                 "</td><td>" +
-                data[i][1] +
+                escapeHtml(data[i][1]) +
                 "</td></tr>";
         }
         res += "</table>";
@@ -663,6 +740,8 @@ export default class MultipleChoice extends RunestoneBase {
         var body = "<table>";
         body += "<tr><th>Answer</th><th>Percent</th></tr>";
         var theClass = "";
+        // answerDict keys come from logged answers, which any student can
+        // write -- escape everything that goes into the table
         for (var k in kl) {
             if (kl[k] === misc.correct) {
                 theClass = "success";
@@ -670,8 +749,10 @@ export default class MultipleChoice extends RunestoneBase {
                 theClass = "info";
             }
             body +=
-                "<tr><td>" + kl[k] + "</td><td class='compare-me-progress'>";
-            var pct = answers[kl[k]] + "%";
+                "<tr><td>" +
+                escapeHtml(kl[k]) +
+                "</td><td class='compare-me-progress'>";
+            var pct = escapeHtml(answers[kl[k]]) + "%";
             body += "<div class='progress'>";
             body +=
                 "    <div class='progress-bar progress-bar-" +
@@ -687,7 +768,7 @@ export default class MultipleChoice extends RunestoneBase {
         if (misc.yourpct !== "unavailable") {
             body +=
                 "<br /><p>You have " +
-                misc.yourpct +
+                escapeHtml(misc.yourpct) +
                 "% correct for all questions</p>";
         }
         if (datadict.reslist !== undefined) {
@@ -739,7 +820,9 @@ export default class MultipleChoice extends RunestoneBase {
         data.course_name = eBookConfig.course;
         try {
             const params = new URLSearchParams(data);
-            const resp = await fetch(`${eBookConfig.new_server_prefix}/assessment/getaggregateresults?${params.toString()}`);
+            const resp = await fetch(
+                `${eBookConfig.new_server_prefix}/assessment/getaggregateresults?${params.toString()}`,
+            );
             const json = await resp.json();
             this.compareModal(json);
         } catch (e) {
@@ -765,15 +848,17 @@ export default class MultipleChoice extends RunestoneBase {
 ==   execute our code on them    ==
 =================================*/
 document.addEventListener("runestone:login-complete", function () {
-    document.querySelectorAll("[data-component=multiplechoice]").forEach(function (el, index) {
-        // MC
-        var opts = {
-            orig: el,
-            useRunestoneServices: eBookConfig.useRunestoneServices,
-        };
-        if (!el.closest("[data-component=timedAssessment]")) {
-            // If this element exists within a timed component, don't render it here
-            window.componentMap[el.id] = new MultipleChoice(opts);
-        }
-    });
+    document
+        .querySelectorAll("[data-component=multiplechoice]")
+        .forEach(function (el, index) {
+            // MC
+            var opts = {
+                orig: el,
+                useRunestoneServices: eBookConfig.useRunestoneServices,
+            };
+            if (!el.closest("[data-component=timedAssessment]")) {
+                // If this element exists within a timed component, don't render it here
+                window.componentMap[el.id] = new MultipleChoice(opts);
+            }
+        });
 });

@@ -1,129 +1,133 @@
-import { Slider } from "primereact/slider";
-import React, {
-  forwardRef,
-  useEffect,
-  useImperativeHandle,
-  useMemo,
-  useState
-} from "react";
-
+import { Slider } from "@mantine/core";
 import {
   GraderAnswerHistoryItem,
   GraderStudentAnswer,
+  useGetAnonymousGraderHistoryQuery,
   useGetGraderHistoryQuery
 } from "@store/grader/grader.logic.api";
+import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from "react";
+
+import { Icon } from "@/components/ui/Icon";
+import { formatInTimezone } from "@/utils/courseTimezone";
+import { parseUTCDate } from "@/utils/date";
 
 import styles from "../Grader.module.css";
-import { getDemoHistoryFor } from "../tour/graderDemoData";
 import { useGraderTourContext } from "../tour/GraderTourContext";
-import { AnswerRenderer } from "./questionTypes/AnswerRenderer";
+import { getDemoHistoryFor } from "../tour/graderDemoData";
+
+import { AnswerRenderer, formatCompactAnswer } from "./questionTypes";
+import { CorrectChipKind, correctChipKind, formatAnswer } from "./submissionPaneHelpers";
 
 interface Props {
   assignmentId: number;
   questionId: number;
   questionName: string;
   questionType: string;
+  courseTimezone: string;
   htmlsrc?: string;
   student: GraderStudentAnswer;
+  anonymous?: boolean;
 }
 
 export interface SubmissionPaneHandle {
-
   prevAttempt: () => void;
 
   nextAttempt: () => void;
 }
 
-const formatAnswer = (a: GraderAnswerHistoryItem["answer"]) => {
-  if (typeof a === "string") return a;
-  if (a == null) return "";
-  try {
-    return JSON.stringify(a);
-  } catch {
-    return String(a);
-  }
+const CHIP_CLASS: Record<CorrectChipKind, string> = {
+  correct: styles.chipCorrect,
+  partial: styles.chipPartial,
+  wrong: styles.chipWrong
 };
 
 const correctChip = (
   h: Pick<GraderAnswerHistoryItem, "correct" | "percent">
 ): { label: string; cls: string } | null => {
-  if (h.correct === true) return { label: "correct", cls: styles.chipCorrect };
-  if (h.correct === false && (h.percent ?? 0) > 0)
-    return { label: "partial", cls: styles.chipPartial };
-  if (h.correct === false) return { label: "wrong", cls: styles.chipWrong };
-  return null;
+  const kind = correctChipKind(h);
+
+  return kind ? { label: kind, cls: CHIP_CLASS[kind] } : null;
 };
 
-export const SubmissionPane = forwardRef<SubmissionPaneHandle, Props>(
-  function SubmissionPane(
-    { assignmentId, questionId, questionName, questionType, htmlsrc, student },
-    ref
-  ) {
-    const { isDemo } = useGraderTourContext();
-    const { data: historyData } = useGetGraderHistoryQuery(
-      { assignmentId, questionId, sid: student.sid },
-      { skip: isDemo }
-    );
+export const SubmissionPane = forwardRef<SubmissionPaneHandle, Props>(function SubmissionPane(
+  {
+    assignmentId,
+    questionId,
+    questionName,
+    questionType,
+    courseTimezone,
+    htmlsrc,
+    student,
+    anonymous = false
+  },
+  ref
+) {
+  const { isDemo } = useGraderTourContext();
+  const { data: historyData } = useGetGraderHistoryQuery(
+    { assignmentId, questionId, sid: student.sid },
+    { skip: isDemo || anonymous }
+  );
+  const { data: anonymousHistoryData } = useGetAnonymousGraderHistoryQuery(
+    { assignmentId, questionId, studentToken: student.sid },
+    { skip: isDemo || !anonymous }
+  );
 
-    const history: GraderAnswerHistoryItem[] = isDemo
-      ? getDemoHistoryFor(student.sid).history
-      : historyData?.history ?? [];
+  // TODO(eslint): Stabilize history without changing demo or query update behavior.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const history: GraderAnswerHistoryItem[] = isDemo
+    ? getDemoHistoryFor(student.sid).history
+    : ((anonymous ? anonymousHistoryData : historyData)?.history ?? []);
 
-    const [activeAttempt, setActiveAttempt] = useState<number>(-1);
+  const [activeAttempt, setActiveAttempt] = useState<number>(-1);
 
-    useEffect(() => {
-      setActiveAttempt(history.length ? history.length - 1 : -1);
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [student.sid, history.length]);
+  useEffect(() => {
+    setActiveAttempt(history.length ? history.length - 1 : -1);
+  }, [student.sid, history.length]);
 
-    const currentAnswer = useMemo(
-      () => (activeAttempt >= 0 && history[activeAttempt]) || null,
-      [activeAttempt, history]
-    );
+  const currentAnswer = useMemo(
+    () => (activeAttempt >= 0 && history[activeAttempt]) || null,
+    [activeAttempt, history]
+  );
 
-    const displayedAnswer = formatAnswer(currentAnswer?.answer ?? student.answer ?? "");
-    const chip = correctChip(currentAnswer ?? student);
-    const totalAttempts = history.length;
-    const isLatest = activeAttempt === totalAttempts - 1;
+  const displayedAnswer = formatAnswer(currentAnswer?.answer ?? student.answer ?? "");
+  const chip = correctChip(currentAnswer ?? student);
+  const totalAttempts = history.length;
+  const isLatest = activeAttempt === totalAttempts - 1;
+  const currentTimestamp = currentAnswer?.timestamp
+    ? formatAttemptTimestamp(currentAnswer.timestamp, courseTimezone)
+    : null;
 
-    const goPrevAttempt = () => setActiveAttempt((i) => Math.max(0, i - 1));
-    const goNextAttempt = () =>
-      setActiveAttempt((i) => Math.min(totalAttempts - 1, i + 1));
+  const goPrevAttempt = () => setActiveAttempt((i) => Math.max(0, i - 1));
+  const goNextAttempt = () => setActiveAttempt((i) => Math.min(totalAttempts - 1, i + 1));
 
-    useImperativeHandle(
-      ref,
-      () => ({
-        prevAttempt: goPrevAttempt,
-        nextAttempt: goNextAttempt
-      }),
+  useImperativeHandle(
+    ref,
+    () => ({
+      prevAttempt: goPrevAttempt,
+      nextAttempt: goNextAttempt
+    }),
 
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-      [totalAttempts]
-    );
+    // TODO(eslint): Audit the imperative handle dependencies without changing navigation behavior.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [totalAttempts]
+  );
 
   return (
     <div className={styles.submissionPane} data-tour="grader-preview-pane">
-
       <div className={styles.attemptBar} data-tour="grader-history">
         <div className={styles.attemptBarRow}>
-          <span className={styles.attemptLabel}>
-            <i className="pi pi-history" />
+          <span className={styles.attemptLabel} role="status" aria-live="polite" aria-atomic="true">
+            <Icon name="history" size={14} />
             <strong>
               {totalAttempts > 0
                 ? `Attempt ${activeAttempt + 1} of ${totalAttempts}`
                 : "No attempts"}
             </strong>
-            {isLatest && totalAttempts > 1 && (
-              <span className={styles.latestBadge}>latest</span>
-            )}
+            {isLatest && totalAttempts > 1 && <span className={styles.latestBadge}>latest</span>}
           </span>
           {chip && <span className={`${styles.chip} ${chip.cls}`}>{chip.label}</span>}
-          {currentAnswer?.timestamp && (
-            <span className={styles.attemptTimestamp}>
-              {new Date(currentAnswer.timestamp).toLocaleString()}
-            </span>
-          )}
-          <span style={{ flex: 1 }} />
+          {currentTimestamp && <span className={styles.attemptTimestamp}>{currentTimestamp}</span>}
+          <span className={styles.spacer} />
           <button
             type="button"
             className={styles.attemptStepBtn}
@@ -132,7 +136,7 @@ export const SubmissionPane = forwardRef<SubmissionPaneHandle, Props>(
             aria-label="Previous attempt"
             title="Previous attempt"
           >
-            <i className="pi pi-chevron-left" />
+            <Icon name="chevron-left" size={14} />
           </button>
           <button
             type="button"
@@ -142,17 +146,20 @@ export const SubmissionPane = forwardRef<SubmissionPaneHandle, Props>(
             aria-label="Next attempt"
             title="Next attempt"
           >
-            <i className="pi pi-chevron-right" />
+            <Icon name="chevron-right" size={14} />
           </button>
         </div>
         {totalAttempts > 1 && (
           <Slider
-            value={activeAttempt}
-            onChange={(e) => setActiveAttempt(e.value as number)}
-            min={0}
-            max={totalAttempts - 1}
+            // The value is the attempt number, so the slider reads and shows
+            // the same number as the label above it.
+            value={activeAttempt + 1}
+            onChange={(attempt) => setActiveAttempt(attempt - 1)}
+            min={1}
+            max={totalAttempts}
             step={1}
-            style={{ marginTop: 4 }}
+            className={styles.attemptSlider}
+            thumbLabel="Attempt"
           />
         )}
       </div>
@@ -175,34 +182,38 @@ export const SubmissionPane = forwardRef<SubmissionPaneHandle, Props>(
       {totalAttempts > 0 && (
         <details className={styles.attemptDetails} open={totalAttempts <= 3}>
           <summary className={styles.attemptSummary}>
-            <i className="pi pi-list" /> All attempts ({totalAttempts})
+            <Icon name="list" size={14} /> All attempts ({totalAttempts})
           </summary>
           <div className={styles.attemptList}>
             {history.map((h, idx) => {
               const c = correctChip(h);
               const active = idx === activeAttempt;
               const raw = formatAnswer(h.answer);
+              const summary = formatCompactAnswer(questionType, raw, htmlsrc);
+              const timestamp = h.timestamp
+                ? formatAttemptTimestamp(h.timestamp, courseTimezone)
+                : null;
+
               return (
                 <button
                   type="button"
                   key={h.id}
                   className={`${styles.historyItem} ${active ? styles.active : ""}`}
+                  aria-current={active ? "true" : undefined}
                   onClick={() => setActiveAttempt(idx)}
-                  title={h.timestamp || ""}
+                  title={timestamp || ""}
                 >
                   <div className={styles.historyMeta}>
                     <strong>#{idx + 1}</strong>
-                    {h.timestamp && (
-                      <span>{new Date(h.timestamp).toLocaleString()}</span>
-                    )}
+                    {timestamp && <span>{timestamp}</span>}
                     {c && <span className={`${styles.chip} ${c.cls}`}>{c.label}</span>}
                     {idx === totalAttempts - 1 && totalAttempts > 1 && (
                       <span className={styles.latestBadge}>latest</span>
                     )}
                   </div>
                   <div className={styles.historyAnswer}>
-                    {raw.slice(0, 200) || "(empty)"}
-                    {raw.length > 200 ? "…" : ""}
+                    {summary.slice(0, 200) || "(empty)"}
+                    {summary.length > 200 ? "…" : ""}
                   </div>
                 </button>
               );
@@ -212,6 +223,7 @@ export const SubmissionPane = forwardRef<SubmissionPaneHandle, Props>(
       )}
     </div>
   );
-  }
-);
+});
 
+const formatAttemptTimestamp = (timestamp: string, courseTimezone: string): string =>
+  formatInTimezone(parseUTCDate(timestamp), courseTimezone);

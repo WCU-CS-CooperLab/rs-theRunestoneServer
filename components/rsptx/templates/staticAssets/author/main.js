@@ -183,7 +183,7 @@ function useinfoTask(classname) {
     })
         .then((response) => response.json())
         .then((data) => {
-            taskId2Task[data.task_id] = `dump log ${classname}`;
+            taskId2Task[data.task_id] = `Raw log data for ${classname}`;
             getStatus(data.task_id);
         });
 }
@@ -198,7 +198,7 @@ function codeTask(classname) {
     })
         .then((response) => response.json())
         .then((data) => {
-            taskId2Task[data.task_id] = `dump log ${classname}`;
+            taskId2Task[data.task_id] = `Raw code data for ${classname}`;
             getStatus(data.task_id);
         });
 }
@@ -295,7 +295,7 @@ function startExtract() {
     data.sample_size = getSampleSize();
     data.include_basecourse = getIncludeBasecourse();
 
-    data.specific_course = document.getElementById("specific_course").value;
+    data.specific_course = document.getElementById("specific_course")?.value?.trim();
     data.preserve_user_ids = getPreserveUsernames();
 
     if (data.specific_course) {
@@ -348,49 +348,220 @@ function showLog(book) {
     })
         .then((response) => response.json())
         .then((res) => {
-            let d = new Date();
             let log = document.getElementById("lastlog");
             let div = document.getElementById("lastdiv");
             div.style.display = "block";
-            log.innerHTML = res.detail;
+            renderLog(log, res.detail);
         })
         .catch((err) => console.log(err));
 }
 
-function hideLog() {
-    document.getElementById("lastdiv").style.display = "none";
+// Classify a line that starts a new log record.  Returns {level, cont}
+// where cont says which following unprefixed lines belong to the record,
+// or null if the line does not start a record.
+//   "text"   - wrapped PreTeXt messages: any line up to a blank line
+//   "star"   - only "*   located at: ..." lines (bare PreTeXt messages)
+//   "indent" - only indented lines (Sphinx/docutils messages)
+//   "trace"  - indented lines plus the final exception line
+function logRecordStart(line) {
+    const severity = {
+        CRITICAL: "error",
+        FATAL: "error",
+        SEVERE: "error",
+        ERROR: "error",
+        WARNING: "warning",
+        DEPRECATE: "warning",
+    };
+    // pretext CLI: "ERROR   : * PTX:ERROR: ..."
+    let m = line.match(/^(DEBUG|INFO|WARNING|ERROR|CRITICAL)\s*:/);
+    if (m) {
+        return { level: severity[m[1]] || "info", cont: "text" };
+    }
+    // bare PreTeXt message: "* PTX:WARNING: ..."
+    m = line.match(/^\*\s*PTX:(\w+)/);
+    if (m) {
+        return { level: severity[m[1]] || "info", cont: "star" };
+    }
+    if (line.startsWith("Traceback (most recent call last)")) {
+        return { level: "error", cont: "trace" };
+    }
+    // Sphinx: "path/file.rst:39: ERROR: ..."
+    m = line.match(/:\d*:? (ERROR|WARNING|SEVERE|CRITICAL):/);
+    if (m) {
+        return { level: severity[m[1]], cont: "indent" };
+    }
+    return null;
 }
 
-function updateDlList(res, kind) {
+// A PreTeXt location line, e.g.
+//   INFO    : *    located within: "expl-overload" (xml:id), "..." (title)
+// It belongs to the message above it, so it must not change the current
+// severity.  The xml:id is captured so it can be highlighted.
+const LOCATION_RE = /^(?:INFO\s*:\s*)?\*\s+located (?:at|within):/;
+const XMLID_RE = /("[^"]+") \(xml:id\)/;
+
+// Render the build log into pre, coloring ERROR records red and WARNING
+// records orange.  The xml:id in a location line takes the color of the
+// message it locates.
+function renderLog(pre, text) {
+    pre.replaceChildren();
+    let level = "info";
+    let cont = null;
+    for (const line of text.split("\n")) {
+        let span = document.createElement("span");
+        if (LOCATION_RE.test(line)) {
+            // further location lines are matched here, so only the bare
+            // PreTeXt form needs its continuation kept
+            if (cont !== "star") cont = null;
+            appendLocation(span, line, level, cont === "star");
+            pre.appendChild(span);
+            continue;
+        }
+        let start = logRecordStart(line);
+        let lineLevel = "info";
+        if (start) {
+            ({ level, cont } = start);
+            lineLevel = level;
+        } else if (line.trim() === "") {
+            cont = null;
+        } else if (cont === "text") {
+            lineLevel = level;
+        } else if (cont === "star" && /^\*\s/.test(line)) {
+            lineLevel = level;
+        } else if ((cont === "indent" || cont === "trace") && /^\s/.test(line)) {
+            lineLevel = level;
+        } else if (cont === "trace") {
+            // the exception line ends the traceback
+            lineLevel = level;
+            cont = null;
+        } else {
+            cont = null;
+        }
+        span.textContent = line + "\n";
+        if (lineLevel !== "info") {
+            span.className = `log-${lineLevel}`;
+        }
+        pre.appendChild(span);
+    }
+}
+
+function appendLocation(span, line, level, colorLine) {
+    if (colorLine && level !== "info") {
+        span.className = `log-${level}`;
+    }
+    let m = line.match(XMLID_RE);
+    if (!m) {
+        span.textContent = line + "\n";
+        return;
+    }
+    let id = document.createElement("span");
+    id.className = "log-xmlid";
+    if (level !== "info") {
+        id.classList.add(`log-${level}`);
+    }
+    id.textContent = m[1];
+    span.append(line.slice(0, m.index), id, line.slice(m.index + m[1].length) + "\n");
+}
+
+/**
+ * Say something to screen readers through the page's #task-announcer live
+ * region (author/logfiles.html).  Pages without one stay silent.
+ */
+function announceTask(message) {
+    const announcer = document.getElementById("task-announcer");
+    if (announcer) {
+        announcer.textContent = message;
+    }
+}
+
+// The same style as localize-times.js: the reader's clock, zone shown.
+const TIME_STYLE = {
+    year: "numeric",
+    month: "short",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZoneName: "short",
+};
+
+/**
+ * A <time> element for an ISO 8601 UTC instant, shown on the reader's clock
+ * by localize-times.js, like the times the server renders.
+ */
+function fileTime(iso) {
+    const time = document.createElement("time");
+    time.setAttribute("datetime", iso);
+    time.dataset.rsLocalize = "long";
+    time.textContent = new Date(iso).toLocaleString(undefined, TIME_STYLE);
+    return time;
+}
+
+/**
+ * Bring the download list up to date with /author/dlsAvailable: add new
+ * files, refresh the time of files made again, and announce both.
+ *
+ * @param {string} [lead] what to announce first, such as the task that made
+ *     the file.  One announcement, so neither cuts the other off.
+ */
+function updateDlList(res, kind, lead = "") {
     let dlList = document.getElementById("csv_files_available");
-    let onPage = [];
-    for (const y of dlList.children) {
-        var fname = y.querySelector(".logfilename");
+    const modified = res.modified || {};
+    const onPage = {};
+    for (const li of dlList.children) {
+        const fname = li.querySelector(".logfilename");
         if (fname) {
-            fname = fname.textContent;
-            onPage.push(fname);
+            onPage[fname.textContent] = li;
         }
     }
-    for (f of res.ready_files) {
-        if (onPage.indexOf(f) == -1) {
-            let li = document.createElement("li");
-            let a = document.createElement("a");
-            // <li><a href="/getfile/{{lfile.name}}">{{lfile.name}}</a></li>
-            if (kind === "datashop") {
-                a.href = `/author/getdatashop/${f}`;
-            } else {
-                a.href = `/author/getfile/${f}`;
-            }
-            a.innerHTML = f;
+    const ready = [];
+    for (const f of res.ready_files) {
+        let li = onPage[f];
+        if (!li) {
+            li = document.createElement("li");
+            const a = document.createElement("a");
+            a.href =
+                kind === "datashop"
+                    ? `/author/getdatashop/${f}`
+                    : `/author/getfile/${f}`;
+            const name = document.createElement("span");
+            name.className = "logfilename";
+            name.textContent = f;
+            a.appendChild(name);
             li.appendChild(a);
-            dlList.appendChild(li);
-        } else {
-            if (kind === "logfiles" && f.indexOf(courseName) >= 0) {
-                let mt = document.getElementById(`${f}_mtime`);
-                let now = new Date();
-                mt.innerHTML = "Today " + now.toLocaleTimeString();
+            if (modified[f]) {
+                const mtime = document.createElement("span");
+                mtime.className = "logfilemtime";
+                mtime.appendChild(fileTime(modified[f]));
+                li.append(" (updated ", mtime, ")");
             }
+            dlList.appendChild(li);
+            ready.push(f);
+            continue;
         }
+        // A file made again keeps its place in the list; update its time.
+        const old = li.querySelector(".logfilemtime time");
+        if (modified[f] && old && old.getAttribute("datetime") !== modified[f]) {
+            old.replaceWith(fileTime(modified[f]));
+            ready.push(f);
+        }
+    }
+    if (window.rsLocalizeTimes) {
+        window.rsLocalizeTimes(dlList);
+    }
+    const none = document.getElementById("csv_files_none");
+    if (none && dlList.children.length > 0) {
+        none.hidden = true;
+    }
+    let files = "";
+    if (ready.length > 0) {
+        files =
+            ready.length === 1
+                ? `${ready[0]} is ready to download.`
+                : `${ready.join(", ")} are ready to download.`;
+    }
+    const message = [lead, files].filter(Boolean).join(" ");
+    if (message) {
+        announceTask(message);
     }
 }
 
@@ -431,27 +602,42 @@ function getStatus(taskID) {
                 //     res.task_result.current = "Awaiting result status";
                 // }
             }
-            res.task_result.current = res.task_result.current.replace(/</g, "&lt;");
-            res.task_result.current = res.task_result.current.replace(/>/g, "&gt;");
-            res.task_result.current = res.task_result.current.replace(/&/g, "&amp;");
-            const html = `
-      <tr>
-        <td>${taskName}</td>
-        <td>${d.toLocaleString()}
-        <td>${res.task_status}</td>
-        <td>${res.task_result.current || "Non-fatal errors found - Check log"}</td>
-      </tr>`;
+            const message =
+                res.task_result.current || "Non-fatal errors found - Check log";
+            // Cells are filled with textContent, so a message is shown as
+            // written, never parsed as HTML.
+            const cells = [
+                taskName || "Task",
+                d.toLocaleString(undefined, TIME_STYLE),
+                res.task_status,
+                message,
+            ].map((text) => {
+                const td = document.createElement("td");
+                td.textContent = text;
+                return td;
+            });
             let row = document.getElementById(`${taskID}`);
             if (!row) {
-                const newRow = document.getElementById("tasks").insertRow(0);
-                newRow.id = `${taskID}`;
-                newRow.innerHTML = html;
-            } else {
-                row.innerHTML = html;
+                const noTasks = document.getElementById("no-tasks");
+                if (noTasks) {
+                    noTasks.remove();
+                }
+                row = document.getElementById("tasks").insertRow(0);
+                row.id = `${taskID}`;
+                // The row updates every second, so only the start and the
+                // end are announced.
+                announceTask(`${taskName || "Task"} started.`);
             }
+            row.replaceChildren(...cells);
 
             const taskStatus = res.task_status;
             if (taskStatus === "SUCCESS" || taskStatus === "FAILURE" || taskStatus === "COMPLETE") {
+                let outcome = `${taskName || "Task"} ${
+                    taskStatus === "FAILURE" ? "failed" : "finished"
+                }: ${message}`;
+                if (!/[.!?]$/.test(outcome)) {
+                    outcome += ".";
+                }
                 if (
                     res.task_result.current == "csv.zip file created" ||
                     res.task_result.current == "Ready for download"
@@ -468,7 +654,9 @@ function getStatus(taskID) {
                         },
                     })
                         .then((response) => response.json())
-                        .then((res) => updateDlList(res, kind));
+                        .then((res) => updateDlList(res, kind, outcome));
+                } else {
+                    announceTask(outcome);
                 }
                 return false;
             }

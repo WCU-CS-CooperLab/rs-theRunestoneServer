@@ -3,7 +3,6 @@ import { useEffect } from "react";
 import { detectPlatform } from "./usePlatform";
 
 export interface GraderHotkeyHandlers {
-
   next?: () => void;
 
   prev?: () => void;
@@ -16,43 +15,68 @@ export interface GraderHotkeyHandlers {
 
   focusComment?: () => void;
 
-  toggleHideGraded?: () => void;
+  toggleHideFullCredit?: () => void;
 
   openHelp?: () => void;
 }
 
 interface Options {
   enabled?: boolean;
+  /**
+   * False turns off the shortcuts that are a single character (the letters and
+   * "?"), as WCAG 2.1.4 requires be possible. The arrow keys keep working.
+   */
+  singleKeyShortcuts?: boolean;
 }
 
-const isInputTarget = (t: EventTarget | null): boolean => {
-  if (!(t instanceof HTMLElement)) return false;
-  const tag = t.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-  return t.isContentEditable;
-};
+const INTERACTIVE_SELECTOR = [
+  "a[href]",
+  "button",
+  "input",
+  "select",
+  "summary",
+  "textarea",
+  "[contenteditable='true']",
+  "[role='button']",
+  "[role='checkbox']",
+  "[role='combobox']",
+  "[role='listbox']",
+  "[role='menu']",
+  "[role='menuitem']",
+  "[role='option']",
+  "[role='radio']",
+  "[role='slider']",
+  "[role='spinbutton']",
+  "[role='switch']",
+  "[role='tab']",
+  "[role='textbox']"
+].join(",");
+
+const isInteractiveTarget = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest(INTERACTIVE_SELECTOR) !== null;
 
 export const useGraderHotkeys = (
   handlers: GraderHotkeyHandlers,
-  { enabled = true }: Options = {}
+  { enabled = true, singleKeyShortcuts = true }: Options = {}
 ) => {
   useEffect(() => {
     if (!enabled) return;
     const platform = detectPlatform();
-    const isMod = (e: KeyboardEvent) =>
-      platform === "mac" ? e.metaKey : e.ctrlKey;
+    const isMod = (e: KeyboardEvent) => (platform === "mac" ? e.metaKey : e.ctrlKey);
 
     const onKeyDown = (e: KeyboardEvent) => {
+      // A printable key has a one-character name; "ArrowDown" and the like do not.
+      if (!singleKeyShortcuts && e.key.length === 1) return;
 
       if (e.key === "?" && !isMod(e)) {
-        if (!isInputTarget(e.target)) {
+        if (!isInteractiveTarget(e.target)) {
           e.preventDefault();
           handlers.openHelp?.();
         }
         return;
       }
 
-      if (isInputTarget(e.target) || isMod(e) || e.altKey) return;
+      if (isInteractiveTarget(e.target) || isMod(e) || e.altKey) return;
 
       switch (e.key) {
         case "j":
@@ -90,12 +114,12 @@ export const useGraderHotkeys = (
           e.preventDefault();
           break;
         case "h":
-          handlers.toggleHideGraded?.();
+          handlers.toggleHideFullCredit?.();
           break;
       }
     };
 
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [enabled, handlers]);
+  }, [enabled, handlers, singleKeyShortcuts]);
 };

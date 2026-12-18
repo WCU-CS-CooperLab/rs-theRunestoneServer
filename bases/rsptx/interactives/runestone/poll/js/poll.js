@@ -6,7 +6,6 @@ __date__ = 6/12/2015  */
 import RunestoneBase from "../../common/js/runestonebase.js";
 import "../css/poll.css";
 
-
 export default class Poll extends RunestoneBase {
     constructor(opts) {
         super(opts);
@@ -63,14 +62,21 @@ export default class Poll extends RunestoneBase {
         this.containerDiv.id = this.divid;
         const origClass = this.origElem.getAttribute("class");
         if (origClass) {
-            this.containerDiv.classList.add(...origClass.split(" ").filter(Boolean));
+            this.containerDiv.classList.add(
+                ...origClass.split(" ").filter(Boolean),
+            );
         }
         this.pollForm.innerHTML = `<div class="exercise-statement">${this.question}</div>`;
         this.pollForm.id = this.divid + "_form";
         this.pollForm.method = "get";
         this.pollForm.action = "";
-        this.pollForm.onsubmit = function () { return false; };
+        this.pollForm.onsubmit = function () {
+            return false;
+        };
         this.pollFieldset = document.createElement("fieldset");
+        let legend = document.createElement("legend");
+        legend.innerHTML = "Choices:";
+        this.pollFieldset.appendChild(legend);
         this.pollForm.appendChild(this.pollFieldset);
         for (var i = 0; i < this.optionList.length; i++) {
             let label = document.createElement("label");
@@ -130,7 +136,7 @@ export default class Poll extends RunestoneBase {
         }
         var eventInfo = { event: "poll", act: act, div_id: this.divid };
         // log the response to the database
-        this.logBookEvent(eventInfo); // in bookfuncs.js
+        this.logBookEvent(eventInfo); // in runestonebase.js
         // log the fact that the user has answered the poll to local storage
         let onlineResponse = "Thanks, your response has been recorded";
         let offlineResponse = "Thanks, your answers are not recorded";
@@ -153,7 +159,9 @@ export default class Poll extends RunestoneBase {
             data.course = eBookConfig.course;
             try {
                 const params = new URLSearchParams(data);
-                const resp = await fetch(`${eBookConfig.new_server_prefix}/assessment/getpollresults?${params.toString()}`);
+                const resp = await fetch(
+                    `${eBookConfig.new_server_prefix}/assessment/getpollresults?${params.toString()}`,
+                );
                 const json = await resp.json();
                 this.showPollResults(json);
             } catch (e) {
@@ -222,7 +230,7 @@ export default class Poll extends RunestoneBase {
         }
         this.indicate_component_ready();
     }
-    disableOptions() { }
+    disableOptions() {}
     async checkPollStorage() {
         //checks the localstorage to see if the poll has been completed already
         var _this = this;
@@ -234,7 +242,9 @@ export default class Poll extends RunestoneBase {
             data.course = eBookConfig.course;
             try {
                 const params = new URLSearchParams(data);
-                const resp = await fetch(`${eBookConfig.new_server_prefix}/assessment/getpollresults?${params.toString()}`);
+                const resp = await fetch(
+                    `${eBookConfig.new_server_prefix}/assessment/getpollresults?${params.toString()}`,
+                );
                 const json = await resp.json();
                 this.showPollResults(json);
             } catch (e) {
@@ -248,15 +258,17 @@ export default class Poll extends RunestoneBase {
 
 // Do not render poll data until login-complete event so we know instructor status
 document.addEventListener("runestone:login-complete", function () {
-    document.querySelectorAll("[data-component=poll]").forEach(function (el, index) {
-        try {
-            window.componentMap[el.id] = new Poll({ orig: el });
-        } catch (err) {
-            console.log(`Error rendering Poll Problem ${el.id}
+    document
+        .querySelectorAll("[data-component=poll]")
+        .forEach(function (el, index) {
+            try {
+                window.componentMap[el.id] = new Poll({ orig: el });
+            } catch (err) {
+                console.log(`Error rendering Poll Problem ${el.id}
                          Details: ${err}`);
-            console.log(err.stack);
-        }
-    });
+                console.log(err.stack);
+            }
+        });
 });
 
 if (typeof window.component_factory === "undefined") {

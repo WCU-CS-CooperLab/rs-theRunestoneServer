@@ -8,23 +8,23 @@
 #
 # Standard library
 # ----------------
-import json
 import datetime
 
 # Third-party imports
 # -------------------
-from typing import Optional
-from fastapi import APIRouter, Cookie, Request, Depends
-from fastapi.templating import Jinja2Templates
+from fastapi import APIRouter, Request, Depends, status
 
 # Local application imports
 # -------------------------
 
 from rsptx.auth.session import auth_manager
-from rsptx.templates import template_folder
+from rsptx.templates import get_jinja_templates, get_shared_templates
+from rsptx.templates.ebook_config import ebook_config_override
 from rsptx.db.crud import (
     fetch_assignments,
     fetch_all_assignment_stats,
+    course_attr_is_true,
+    course_has_peer_assignments,
     fetch_course,
     fetch_all_course_attributes,
     fetch_courses_for_user,
@@ -34,13 +34,15 @@ from rsptx.db.crud import (
     fetch_library_book,
     update_user,
     fetch_lti_version,
+    is_course_grader,
 )
+from rsptx.configuration import settings
 from rsptx.logging import rslogger
+from rsptx.response_helpers import construct_course_url, safe_join
 from rsptx.response_helpers.core import canonical_utcnow, make_json_response
 from rsptx.auth.session import is_instructor
 from rsptx.db.crud.assignment import is_assignment_visible_to_students
 from rsptx.grading_helpers.core import adjust_deadlines
-
 
 # .. _APIRouter config:
 #
@@ -56,9 +58,7 @@ router = APIRouter(
 
 
 @router.api_route("/index", methods=["GET", "POST"])
-async def index(
-    request: Request, user=Depends(auth_manager), RS_info: Optional[str] = Cookie(None)
-):
+async def index(request: Request, user=Depends(auth_manager)):
     """Fetch current course information
        Fetch current assignment information
 
@@ -70,12 +70,10 @@ async def index(
     instructors = await fetch_course_instructors(course_name)
     rslogger.debug(f"{instructors=}")
     attrs = await fetch_all_course_attributes(course.id)
-    templates = Jinja2Templates(directory=template_folder)
-    books = await fetch_library_book(course.base_course)
-    if books is None:
-        books = []
-    else:
-        books = [books]
+    book = await fetch_library_book(course.base_course)
+
+    course_markup_system = attrs.get("markup_system", "Runestone")
+
     row = await fetch_last_page(user, course_name)
     if row:
         last_page_url = row.last_page_url
@@ -85,7 +83,10 @@ async def index(
     is_lti1p1_course = await fetch_lti_version(course.id) == "1.1"
     course_list = await fetch_courses_for_user(user.id)
     course_list.sort(key=lambda x: x.id, reverse=True)
-    user_is_instructor = await is_instructor(request)
+    user_is_instructor = await is_instructor(request, user)
+    user_is_delegated_grader = not user_is_instructor and await is_course_grader(
+        course.id, user.id
+    )
     if user_is_instructor:
         # if the user is an instructor, we need to show all assignments
         assignments = await fetch_assignments(course.course_name, fetch_all=True)
@@ -114,24 +115,16 @@ async def index(
             assignments = list(assignments) + exception_assignments
     assignments = adjust_deadlines(assignments, accommodations)
 
-    parsed_js = json.loads(RS_info) if RS_info else {}
-    timezoneoffset = parsed_js.get("tz_offset", None)
+    now = canonical_utcnow()
 
     def sort_key(assignment):
-        deadline = assignment.duedate
-        if timezoneoffset:
-            deadline = deadline + datetime.timedelta(hours=float(timezoneoffset))
-            return (
-                deadline < canonical_utcnow(),
-                abs((deadline - canonical_utcnow()).total_seconds()),
-            )
-        else:
-            return (
-                assignment.duedate < canonical_utcnow(),
-                abs((assignment.duedate - canonical_utcnow()).total_seconds()),
-            )
+        # duedate is stored as naive UTC, so it is directly comparable to now.
+        # Upcoming assignments sort first, closest deadline first.
+        return (
+            assignment.duedate < now,
+            abs((assignment.duedate - now).total_seconds()),
+        )
 
-    now = canonical_utcnow()
     assignments.sort(key=sort_key)
 
     stats_list = await fetch_all_assignment_stats(course_name, user.id)
@@ -147,37 +140,98 @@ async def index(
     for a in assignments:
         visibility_map[a.id] = is_assignment_visible_to_students(a)
 
+    use_pretext_student_pages = course_attr_is_true(
+        attrs, "use_pretext_student_pages", default=True
+    )
+    if use_pretext_student_pages:
+        book_path = safe_join(
+            settings.book_path,
+            course.base_course,
+            "published",
+            course.base_course,
+        )
+        if book_path:
+            templates = get_jinja_templates(book_path)
+        else:
+            templates = get_shared_templates()
+    else:
+        templates = get_shared_templates()
+
+    context = {
+        "assignment_list": assignments,
+        "stats": stats,
+        "course": course,
+        "is_old_course": course.term_start_date
+        < (datetime.datetime.now() - datetime.timedelta(weeks=52)).date(),
+        "user": user,
+        "request": request,
+        "institution": course.institution,
+        "instructor_list": instructors,
+        "base_course": course.base_course,
+        "origin": course_markup_system,
+        "book": book,
+        "lastPageUrl": last_page_url,
+        "student_page": True,
+        "course_list": course_list,
+        "is_instructor": "true" if user_is_instructor else "false",
+        "is_delegated_grader": user_is_delegated_grader,
+        "has_discussion_group": book.social_url if book else None,
+        "lti1p1": is_lti1p1_course,
+        "now": now,
+        "visibility_map": visibility_map,
+        "course_attrs": attrs,
+        "course_name": course.course_name,
+        "base_url": construct_course_url(course),
+        "settings": settings,
+    }
+    # Both menus need this: a book without its own _base.html falls back to the
+    # shared one, whose _navbar.html ignores ebook_config_override.
+    has_peer_assignments = await course_has_peer_assignments(course.id)
+    context["has_peer_assignments"] = has_peer_assignments
+    if use_pretext_student_pages:
+        context["ebook_config_override"] = await ebook_config_override(
+            course=course,
+            user=user,
+            user_is_instructor=user_is_instructor,
+            course_attrs=attrs,
+            # null, not []: an empty array is truthy in JS, so bookfuncs
+            # would draw a stale assignment's reading tracker here.
+            readings=None,
+            activities={},
+            has_peer_assignments=has_peer_assignments,
+        )
     return templates.TemplateResponse(
-        "book/course/current_course.html",
-        {
-            "assignment_list": assignments,
-            "stats": stats,
-            "course": course,
-            "is_old_course": course.term_start_date
-            < (datetime.datetime.now() - datetime.timedelta(weeks=52)).date(),
-            "user": user,
-            "request": request,
-            "institution": course.institution,
-            "instructor_list": instructors,
-            "base_course": course.base_course,
-            "book_list": books,
-            "lastPageUrl": last_page_url,
-            "student_page": True,
-            "course_list": course_list,
-            "is_instructor": user_is_instructor,
-            "has_discussion_group": any([book.social_url for book in books]),
-            "lti1p1": is_lti1p1_course,
-            "now": now,
-            "visibility_map": visibility_map,
-            "course_attrs": attrs,
-        },
+        request, "book/course/current_course.html", context
     )
 
 
 @router.api_route("/changeCourse/{course_name:str}", methods=["GET", "POST"])
 async def change_course(request: Request, course_name: str, user=Depends(auth_manager)):
-    """Change the current course"""
+    """Change the current course.
+
+    The user may only switch to a course they are actually enrolled in;
+    otherwise they could set their current course to an arbitrary course and
+    read its roster/content.
+    """
     course = await fetch_course(course_name)
+    if not course:
+        return make_json_response(
+            status=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "message": "Course not found"},
+        )
+
+    # Verify enrollment: fetch_courses_for_user returns the matching course(s)
+    # for this user, filtered by course_id when provided.
+    enrolled = await fetch_courses_for_user(user.id, course_id=course.id)
+    if not enrolled:
+        return make_json_response(
+            status=status.HTTP_403_FORBIDDEN,
+            detail={
+                "status": "error",
+                "message": "You are not enrolled in that course",
+            },
+        )
+
     d = {"course_name": course_name, "course_id": course.id}
     await update_user(user.id, d)
     return make_json_response(detail={"status": "success"})

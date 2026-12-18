@@ -1,5 +1,5 @@
 # pull official base image
-FROM python:3.13 AS builder
+FROM python:3.14 AS builder
 
 LABEL org.opencontainers.image.source https://github.com/RunestoneInteractive/rs
 
@@ -25,6 +25,11 @@ WORKDIR /usr/src/app
 ENV PYTHONDONTWRITEBYTECODE 1
 ENV PYTHONUNBUFFERED 1
 ENV DEV_DBURL postgresql://runestone:runestone@host.docker.internal/runestone_dev
+
+# The Runestone release version, baked in at build time so rsmanage telemetry
+# reports the same version this image is tagged with.
+ARG runestone_version=unknown
+ENV RUNESTONE_VERSION=${runestone_version}
 
 # install dependencies
 RUN pip install --upgrade pip

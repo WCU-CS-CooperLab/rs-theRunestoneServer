@@ -1,15 +1,17 @@
 import RunestoneBase from "../../common/js/runestonebase.js";
+import { disableMathJaxTabStops } from "../../common/js/mathjax-a11y.js";
+import { t } from "../../common/js/rsi18n.js";
+import "./hparsons-i18n.en.js";
+import "./hparsons-i18n.pt-br.js";
+import "./hparsons-i18n.sr-Cyrl.js";
+
 import "../css/hljs-xcode.css";
 import BlockFeedback from "./BlockFeedback.js";
 import SQLFeedback from "./SQLFeedback.js";
-import { InitMicroParsons } from "micro-parsons/micro-parsons/micro-parsons.js";
-import "micro-parsons/micro-parsons/micro-parsons.css";
-// If you need to debug something in the micro-parsons library then
-// gh repo clone amy21206/micro-parsons-element
-// run npm install and npm build
-// copy everything from bin into the hparsons/js folder and build the components.
-/*import {InitMicroParsons} from './micro-parsons.js';
-import './micro-parsons.css';*/
+// The micro-parsons element source now lives alongside hparsons in ./micro-parsons.
+// It is compiled directly by the interactives webpack/ts-loader build (no separate
+// repo or npm tarball). micro-parsons.ts imports its own style/style.css.
+import { InitMicroParsons } from "./micro-parsons/micro-parsons";
 // last to override micro-parsons css if needed
 import "../css/hparsons.css";
 
@@ -24,14 +26,25 @@ export default class HParsons extends RunestoneBase {
         var orig = opts.orig.querySelector("textarea");
         this.reuse = this.parseBooleanAttribute(orig, "data-reuse");
         this.randomize = this.parseBooleanAttribute(orig, "data-randomize");
-        this.isBlockGrading = this.parseBooleanAttribute(orig, "data-blockanswer");
+        this.isBlockGrading = this.parseBooleanAttribute(
+            orig,
+            "data-blockanswer",
+        );
         this.language = orig.getAttribute("data-language");
         // Detect math mode
-        if ((this.language == null) && orig.textContent.includes('span class="process-math"')) {
+        if (
+            this.language == null &&
+            orig.textContent.includes('span class="process-math"')
+        ) {
             this.language = "math";
         }
         if (this.isBlockGrading) {
-            this.blockAnswer = orig.getAttribute("data-blockanswer").split(" ");
+            // Extra whitespace in the attribute would otherwise produce empty
+            // tokens, which Number() turns into a spurious block 0.
+            this.blockAnswer = orig
+                .getAttribute("data-blockanswer")
+                .trim()
+                .split(/\s+/);
         }
         this.divid = opts.orig.id;
         this.containerDiv = opts.orig;
@@ -129,11 +142,12 @@ export default class HParsons extends RunestoneBase {
         this.renderMathInBlocks();
         // Change "code" to "answer" in parsons direction for non-code languages
         if (this.language == null || this.language === "math") {
-            this.outerDiv.querySelectorAll(".hparsons-tip").forEach(el => {
-                if (el.textContent.includes("our code")) {
-                    el.textContent = el.textContent.replace("our code", "our answer");
-                }
-            });
+            this.outerDiv.querySelector(".hparsons-drag-tip").textContent = t(
+                "msg_hparsons_drag_blocks_answer",
+            );
+            this.outerDiv.querySelector(".hparsons-drop-tip").textContent = t(
+                "msg_hparsons_drop_blocks_answer",
+            );
         }
     }
 
@@ -150,7 +164,7 @@ export default class HParsons extends RunestoneBase {
         this.runButton.classList.add("btn", "btn-success", "run-button");
         ctrlDiv.appendChild(this.runButton);
         this.runButton.setAttribute("type", "button");
-        this.runButton.textContent = "Run";
+        this.runButton.textContent = t("msg_hparsons_run");
         var that = this;
         this.runButton.onclick = () => {
             that.feedbackController.runButtonHandler();
@@ -160,7 +174,7 @@ export default class HParsons extends RunestoneBase {
         // Reset button
         var resetBtn;
         resetBtn = document.createElement("button");
-        resetBtn.textContent = "Reset";
+        resetBtn.textContent = t("msg_parson_reset");
         resetBtn.classList.add("btn", "btn-warning", "run-button");
         ctrlDiv.appendChild(resetBtn);
         this.resetButton = resetBtn;
@@ -183,15 +197,58 @@ export default class HParsons extends RunestoneBase {
         return textarea.value;
     }
 
+    observeMathJaxTabStops() {
+        if (this.mathTabStopObserver || typeof MutationObserver === "undefined") {
+            return;
+        }
+        this.mathTabStopObserver = new MutationObserver((mutations) => {
+            const needsCleanup = mutations.some(
+                (mutation) =>
+                    mutation.type === "childList" ||
+                    mutation.target.getAttribute("tabindex") !== "-1",
+            );
+            if (needsCleanup) {
+                disableMathJaxTabStops(this.hparsonsInput, [
+                    ".parsons-block",
+                ]);
+            }
+        });
+        this.mathTabStopObserver.observe(this.hparsonsInput, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+            attributeFilter: ["tabindex"],
+        });
+    }
+
     renderMathInBlocks() {
-        if (this.language !== "math") return;
-        setTimeout(() => {
-            const blocks = document.querySelectorAll(`#${this.divid}-container .parsons-block`);
-            blocks.forEach(block => {
-                block.innerHTML = this.decodeHTMLEntities(block.innerHTML);
-                this.queueMathJax(block);
+        if (this.language !== "math") return Promise.resolve();
+        this.observeMathJaxTabStops();
+        try {
+            const blocks = this.hparsonsInput.querySelectorAll(
+                ".parsons-block",
+            );
+            const renderPromises = Array.from(blocks, (block) => {
+                // Decoding twice would turn an escaped "&lt;" into markup.
+                if (!block.dataset.mathPrepared) {
+                    block.dataset.mathPrepared = "true";
+                    block.innerHTML = this.decodeHTMLEntities(block.innerHTML);
+                    if (block.innerHTML.indexOf("process-math") !== -1) {
+                        block.innerHTML = block.innerHTML.replace(
+                            /<span class="process-math">|<\/span>/g,
+                            "",
+                        );
+                    }
+                }
+                return this.queueMathJax(block);
             });
-        }, 10);
+            return Promise.all(renderPromises).then(() => {
+                disableMathJaxTabStops(this.hparsonsInput, [".parsons-block"]);
+                this.hparsonsInput.refreshBlockAria();
+            });
+        } catch (error) {
+            return Promise.reject(error);
+        }
     }
 
     // Return previous answers in local storage
@@ -226,9 +283,12 @@ export default class HParsons extends RunestoneBase {
                 const first = blocks[0];
 
                 // Prefer indices (numbers or numeric strings)
-                const looksNumeric = (typeof first === "number") || (/^\d+$/.test(String(first)));
+                const looksNumeric =
+                    typeof first === "number" || /^\d+$/.test(String(first));
                 if (looksNumeric && this.hparsonsInput.restoreAnswerByIndices) {
-                    this.hparsonsInput.restoreAnswerByIndices(blocks.map(Number));
+                    this.hparsonsInput.restoreAnswerByIndices(
+                        blocks.map(Number),
+                    );
                 } else {
                     this.hparsonsInput.restoreAnswer(blocks);
                 }
@@ -237,39 +297,9 @@ export default class HParsons extends RunestoneBase {
         if (serverData.count) {
             this.feedbackController.checkCount = serverData.count;
         }
+        // Restoring rebuilds every block from its source, math markup and all.
+        this.renderMathInBlocks();
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     // RunestoneBase: Load what is in local storage
     checkLocalStorage() {
@@ -279,12 +309,20 @@ export default class HParsons extends RunestoneBase {
         }
         let localData = this.localData();
         // Guard against no timestamp as it was only added 3/24/2026
-        if (localData.timestamp && localData.timestamp < eBookConfig.termStartDate) {
+        if (
+            localData.timestamp &&
+            localData.timestamp < eBookConfig.termStartDate
+        ) {
             localStorage.removeItem(this.storageId);
             return;
         }
-        if (localData.answerIndices && this.hparsonsInput.restoreAnswerByIndices) {
-            this.hparsonsInput.restoreAnswerByIndices(localData.answerIndices.map(Number));
+        if (
+            localData.answerIndices &&
+            this.hparsonsInput.restoreAnswerByIndices
+        ) {
+            this.hparsonsInput.restoreAnswerByIndices(
+                localData.answerIndices.map(Number),
+            );
         } else if (localData.answer) {
             // Legacy restore (string-based)
             this.hparsonsInput.restoreAnswer(localData.answer);
@@ -299,6 +337,8 @@ export default class HParsons extends RunestoneBase {
         if (localData.count) {
             this.feedbackController.checkCount = localData.count;
         }
+        // Restoring rebuilds every block from its source, math markup and all.
+        this.renderMathInBlocks();
     }
     // RunestoneBase: Set the state of the problem in local storage
     setLocalStorage(data) {
@@ -334,20 +374,22 @@ export default class HParsons extends RunestoneBase {
 ==   execute our code on them    ==
 =================================*/
 document.addEventListener("runestone:login-complete", function () {
-    document.querySelectorAll("[data-component=hparsons]").forEach(function (el) {
-        if (!el.closest("[data-component=timedAssessment]")) {
-            // If this element exists within a timed component, don't render it here
-            // try {
-            hpList[el.id] = new HParsons({
-                orig: el,
-                useRunestoneServices: eBookConfig.useRunestoneServices,
-            });
-            // } catch (err) {
-            //     console.log(`Error rendering ShortAnswer Problem ${this.id}
-            //     Details: ${err}`);
-            // }
-        }
-    });
+    document
+        .querySelectorAll("[data-component=hparsons]")
+        .forEach(function (el) {
+            if (!el.closest("[data-component=timedAssessment]")) {
+                // If this element exists within a timed component, don't render it here
+                // try {
+                hpList[el.id] = new HParsons({
+                    orig: el,
+                    useRunestoneServices: eBookConfig.useRunestoneServices,
+                });
+                // } catch (err) {
+                //     console.log(`Error rendering ShortAnswer Problem ${this.id}
+                //     Details: ${err}`);
+                // }
+            }
+        });
 });
 
 if (typeof window.component_factory === "undefined") {

@@ -28,9 +28,12 @@
 # If the message is a broadcast message then all instances of the consumer forward that
 # message to all connected parties.
 
+import datetime
 import json
 import os
 import time
+
+import jwt
 
 #
 # Third-party imports
@@ -46,11 +49,14 @@ from fastapi import (
     APIRouter,
     Cookie,
     Query,
+    Request,
     WebSocket,  # Depends,; noqa F401
     status,
 )
+from fastapi.responses import JSONResponse
 from fastapi.templating import Jinja2Templates
 
+from rsptx.auth.session import auth_manager
 from rsptx.logging import rslogger
 from rsptx.configuration import settings
 from rsptx.db.crud import create_useinfo_entry
@@ -59,7 +65,11 @@ from rsptx.validation.schemas import PeerMessage
 from ..localconfig import local_settings
 from rsptx.response_helpers.core import canonical_utcnow
 
-# from ..session import auth_manager
+# Non-broadcast control messages meant for exactly the student named in ``to``,
+# rather than for the sender's chat partners.
+TARGETED_MESSAGES = ("enableChat", "enableFaceChat", "abNoGroup")
+# Of those, the ones sent to students who have no chat partners.
+NO_PARTNER_MESSAGES = ("enableFaceChat", "abNoGroup")
 
 # Routing
 # =======
@@ -140,6 +150,26 @@ async def get_cookie_or_token(
     return access_token or user
 
 
+def _describe_token_failure(token: str) -> str:
+    """Explain why an access token was refused, for the log only.
+
+    fastapi-login raises a bare ``NotAuthenticatedException`` that stringifies
+    to nothing, which hid the actual PyJWT error.  Decoding the token again
+    here without verifying it recovers that detail.  Nothing read out of the
+    token is trusted or acted on -- it only builds a log message.
+    """
+    try:
+        claims = jwt.decode(token, options={"verify_signature": False})
+    except Exception as e:
+        return f"token is not a readable JWT ({type(e).__name__})"
+    sub = claims.get("sub")
+    exp = claims.get("exp")
+    if exp is not None and exp < time.time():
+        when = datetime.datetime.fromtimestamp(exp, datetime.timezone.utc).isoformat()
+        return f"token for sub={sub!r} expired at {when}"
+    return f"token for sub={sub!r} is unexpired; signature or claims rejected"
+
+
 # It seems that ``@router.websocket`` is much better than the documented
 # ``websocket_route``
 @router.websocket("/chat/{uname}/ws")
@@ -154,7 +184,35 @@ async def websocket_endpoint(websocket: WebSocket, uname: str):
     will block
     """
     rslogger.info(f"PEERCOM {os.getpid()}: IN WEBSOCKET {uname=}")
-    username = uname
+
+    # Authenticate the connection from the access_token cookie.  The identity is
+    # taken from the validated JWT, never from the {uname} path segment, so a
+    # client cannot subscribe to another user's messages by changing the URL.
+    token = websocket.cookies.get(auth_manager.cookie_name)
+    authed_user = None
+    # One warning carries the reason, rather than a blank "auth failed" line
+    # followed by a second line that only repeats the rejection.
+    reason = "no access_token cookie was sent"
+    if token:
+        reason = "the access_token cookie was refused"
+        try:
+            authed_user = await auth_manager.get_current_user(token)
+        except Exception as e:
+            reason = f"{type(e).__name__}: {_describe_token_failure(token)}"
+    if authed_user is None:
+        rslogger.info(
+            f"PEERCOM {os.getpid()}: rejecting unauthenticated websocket for "
+            f"{uname=}: {reason}"
+        )
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+    if authed_user.username != uname:
+        rslogger.warning(
+            f"PEERCOM {os.getpid()}: websocket path user {uname!r} != authenticated "
+            f"user {authed_user.username!r}; using authenticated identity"
+        )
+
+    username = authed_user.username
     # local_users is a global/module variable shared by all  requests served
     # by the same worker process.
     local_users.add(username)
@@ -210,7 +268,17 @@ async def websocket_endpoint(websocket: WebSocket, uname: str):
                     )
                     continue
                 if data["broadcast"]:
-                    await manager.broadcast(data)
+                    # Every connection runs this loop with its own subscriber, so
+                    # each loop forwards a broadcast to its own socket only.
+                    # Calling manager.broadcast here delivered every broadcast to
+                    # each client once per connection in this process, which made
+                    # students run countDownAndStop (and log their vote) many times.
+                    try:
+                        await websocket.send_json(data)
+                    except Exception as e:
+                        rslogger.info(
+                            f"PEERCOM {os.getpid()}: Failed to send broadcast to {username}: {e}"
+                        )
                 else:
                     # because **every** connection runs this same loop
                     # we only want to send a non-broadcast message if
@@ -220,9 +288,13 @@ async def websocket_endpoint(websocket: WebSocket, uname: str):
                     partner_list = await r.hget(
                         f"partnerdb_{data['course_name']}", mess_from
                     )
+                    # enableFaceChat and abNoGroup target students who are
+                    # intentionally not in partnerdb (verbal discussion, or left
+                    # out of the A/B split), so a missing partner list is fine.
+                    no_partner_ok = data["message"] in NO_PARTNER_MESSAGES
                     if partner_list:
                         partner_list = json.loads(partner_list)
-                    else:
+                    elif not no_partner_ok:
                         try:
                             mess = {
                                 "type": "text",
@@ -243,12 +315,12 @@ async def websocket_endpoint(websocket: WebSocket, uname: str):
                             f"PEERCOM {os.getpid()}: Failed to find a partner for {mess_from}"
                         )
                     if (
-                        data["message"] == "enableChat"
+                        data["message"] in TARGETED_MESSAGES
                         and data.get("to", None) == username
                     ):
                         await manager.send_personal_message(username, data)
                     elif (
-                        data["message"] != "enableChat"
+                        data["message"] not in TARGETED_MESSAGES
                         and partner_list
                         and username in partner_list
                     ):
@@ -288,6 +360,18 @@ async def websocket_endpoint(websocket: WebSocket, uname: str):
 
 
 @router.post("/send_message")
-async def send_message(packet: PeerMessage):
-    r = await aioredis.from_url(settings.redis_uri)
-    r.publish("peermessages", packet.json())
+async def send_message(packet: PeerMessage, request: Request):
+    # Require an authenticated user and force the sender identity to that user so
+    # a caller cannot publish messages spoofed as someone else (or anonymously).
+    user = getattr(request.state, "user", None)
+    if user is None:
+        return JSONResponse(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            content={"detail": "Not authenticated"},
+        )
+    packet.sender = user.username
+    r = aioredis.from_url(settings.redis_uri)
+    try:
+        await r.publish("peermessages", packet.model_dump_json())
+    finally:
+        await r.close()

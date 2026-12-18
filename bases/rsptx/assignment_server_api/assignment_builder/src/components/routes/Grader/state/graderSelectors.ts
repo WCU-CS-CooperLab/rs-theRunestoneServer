@@ -1,7 +1,6 @@
-import {
-  GraderQuestionStats,
-  GraderStudentAnswer
-} from "@store/grader/grader.logic.api";
+import { GraderQuestionStats, GraderStudentAnswer } from "@store/grader/grader.logic.api";
+
+import type { PrimeIconName } from "@/components/ui/Icon";
 
 export type StudentGradingStatus =
   | "graded"
@@ -10,8 +9,16 @@ export type StudentGradingStatus =
   | "pending"
   | "no_submission";
 
-const isAutogradeManual = (autograde?: string) =>
-  !autograde || autograde === "manual";
+/** The student's name as an instructor knows them, falling back to the username
+ * for a roster entry with no name on file. */
+export const studentDisplayName = (
+  s: Pick<GraderStudentAnswer, "first_name" | "last_name" | "sid" | "student_label">
+): string => s.student_label || `${s.first_name || ""} ${s.last_name || ""}`.trim() || s.sid;
+
+const isAutogradeManual = (autograde?: string) => !autograde || autograde === "manual";
+
+export const isAutogradeable = (q: { autograde?: string }): boolean =>
+  !isAutogradeManual(q.autograde);
 
 export const getStudentStatus = (
   s: GraderStudentAnswer,
@@ -23,13 +30,14 @@ export const getStudentStatus = (
   if (s.attempts === 0 && s.score == null) return "no_submission";
 
   if (isAutogradeManual(q?.autograde)) {
-    if (s.score != null || (s.comment && s.comment.length > 0)) return "graded";
+    if (s.score != null || s.hand_graded || (s.comment && s.comment.length > 0)) return "graded";
     return "pending";
   }
 
   if (s.score != null) {
-
-    if (s.comment && s.comment.length > 0) return "graded";
+    // hand_graded covers the instructor who changed a score without typing a
+    // comment: the server marks that row, so it still counts as graded here.
+    if (s.hand_graded || (s.comment && s.comment.length > 0)) return "graded";
     return "autograded";
   }
   return "pending";
@@ -60,8 +68,10 @@ export const getQuestionProgress = (
     inProgress: 0,
     donePct: 0
   };
+
   for (const a of answers) {
     const st = getStudentStatus(a, q, opts);
+
     if (st === "graded") out.graded++;
     else if (st === "autograded") out.autograded++;
     else if (st === "pending") out.pending++;
@@ -69,6 +79,7 @@ export const getQuestionProgress = (
     else if (st === "in_progress") out.inProgress++;
   }
   const done = out.graded + out.autograded;
+
   out.donePct = out.total ? (done / out.total) * 100 : 0;
   return out;
 };
@@ -81,6 +92,7 @@ export const findNextUngradedSid = (
 ): string | null => {
   for (let i = fromIndex + 1; i < answers.length; i++) {
     const st = getStudentStatus(answers[i], q, opts);
+
     if (st === "pending" || st === "in_progress") return answers[i].sid;
   }
   return null;
@@ -100,20 +112,26 @@ export const statusLabel: Record<StudentGradingStatus, string> = {
   no_submission: "No submission"
 };
 
-export const statusIcon: Record<StudentGradingStatus, string> = {
-  graded: "pi pi-check-circle",
-  autograded: "pi pi-bolt",
-  in_progress: "pi pi-spin pi-sync",
-  pending: "pi pi-circle",
-  no_submission: "pi pi-minus-circle"
+export const statusIcon: Record<StudentGradingStatus, PrimeIconName> = {
+  graded: "check-circle",
+  autograded: "bolt",
+  in_progress: "circle-half",
+  pending: "circle",
+  no_submission: "minus"
 };
 
+export const effectiveViewMode = <TMode extends string>(
+  isDemo: boolean,
+  storedMode: TMode,
+  demoMode: TMode
+): TMode => (isDemo ? demoMode : storedMode);
+
 export const statusColor: Record<StudentGradingStatus, string> = {
-  graded: "#16a34a",
-  autograded: "#0ea5e9",
-  in_progress: "#f59e0b",
-  pending: "#94a3b8",
-  no_submission: "#cbd5e1"
+  graded: "var(--rs-success-text)",
+  autograded: "var(--rs-info-text)",
+  in_progress: "var(--rs-warning-text)",
+  pending: "var(--rs-neutral-600)",
+  no_submission: "var(--rs-neutral-600)"
 };
 
 export type { GraderQuestionStats };

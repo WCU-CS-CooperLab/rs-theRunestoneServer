@@ -5,51 +5,22 @@ import sys
 import os
 import pathlib
 from rsptx.cl_utils.core import pushd
-import toml
 import json
 from json2xml import json2xml
 
 
-project = toml.load("pyproject.toml")
-
 if sys.argv[1:] == ["--test"]:
     VERSION = "test"
 else:
-    VERSION = project["tool"]["poetry"]["version"]
+    # The release version lives in the interactives package.json; bump it with
+    # ``npm version X.Y.Z --no-git-tag-version`` from bases/rsptx/interactives.
+    with open("../../bases/rsptx/interactives/package.json") as f:
+        VERSION = json.load(f)["version"]
 
-
-def rebuild_micro_parsons():
-    """Rebuild micro-parsons from local source if package.json points to a file: tarball.
-
-    Reads the micro-parsons entry from interactives/package.json.  If it is a
-    file: reference, resolves the source directory (the folder containing the
-    .tgz), rebuilds the package with `npm run build && npm pack`, and updates
-    the .tgz in place so the subsequent `npm install` picks up the fresh build.
-    """
-    pkg_json = pathlib.Path("../../bases/rsptx/interactives/package.json").resolve()
-    pkg = json.loads(pkg_json.read_text())
-    mp_ref = pkg.get("dependencies", {}).get("micro-parsons", "")
-    if not mp_ref.startswith("file:"):
-        print("micro-parsons is not a local file: reference — skipping rebuild")
-        return
-
-    # Resolve the path to the .tgz (may be absolute or relative to package.json)
-    tgz_path = pathlib.Path(mp_ref[len("file:"):])
-    if not tgz_path.is_absolute():
-        tgz_path = (pkg_json.parent / tgz_path).resolve()
-
-    src_dir = tgz_path.parent
-    print(f"Rebuilding micro-parsons from {src_dir} ...")
-    with pushd(str(src_dir)):
-        subprocess.run(["npm", "run", "build"], check=True)
-        subprocess.run(["npm", "pack"], check=True)
-    print("micro-parsons rebuilt successfully.")
 
 
 with pushd("../../bases/rsptx/interactives"):
     if "--dev" in sys.argv:
-        if "--micro-parsons" in sys.argv:
-            rebuild_micro_parsons()
         subprocess.run(["npm", "install"], check=True)
         debug = False
         if "--to" in sys.argv:
@@ -71,7 +42,7 @@ with pushd("../../bases/rsptx/interactives"):
             with open(
                 os.path.join(static_path, "webpack_static_imports.xml"), "w"
             ) as f:
-                f.write(json2xml.Json2xml(data).to_xml())
+                f.write(json2xml.Json2xml(data, pretty=True).to_xml())
         else:
             subprocess.run(["npm", "run", "build"], check=True)
             subprocess.run(
@@ -85,19 +56,19 @@ with pushd("../../bases/rsptx/interactives"):
 if "--dev" in sys.argv:
     sys.exit(0)
 
-if "--fromroot" not in sys.argv:
-    subprocess.run(["poetry", "build-project"], check=True)
-
-
 if sys.argv[1:] == ["--publish"]:
     # Do not send to PYPI, just publish the .tgz to the CDN and update the author_server and rsmanage dependencies.  The .tgz is published to the CDN so that it can be used in the package.json for author_server and rsmanage without needing to publish to PYPI first.
-    #subprocess.run(["poetry", "publish"], check=True)
 
     with pushd("../../bases/rsptx/interactives/runestone"):
         subprocess.run(
             " ".join(
                 [
+                    # COPYFILE_DISABLE stops macOS tar from adding AppleDouble ._ files;
+                    # --no-xattrs keeps xattrs out of the pax headers.  Both are
+                    # harmless on Linux.
+                    "COPYFILE_DISABLE=1",
                     "tar",
+                    "--no-xattrs",
                     "--strip-components",
                     "1",
                     "-zcf",
@@ -122,15 +93,28 @@ if sys.argv[1:] == ["--publish"]:
             ],
             check=True,
         )
-        # tag the release in the repo
-        subprocess.run(
-            ["git", "tag", f"components_{VERSION}"], check=True
-        )
+        try:
+            # tag the release in the repo
+            subprocess.run(
+                ["git", "tag", f"components_{VERSION}"], check=True
+            )
+        except subprocess.CalledProcessError:
+            print(f"Failed to tag release components_{VERSION}")
         print("Moving release to jsdist")
         subprocess.run(
             " ".join(["mv", f"dist-{VERSION}.tgz", "../jsdist"]), check=True, shell=True
         )
-    with pushd("../author_server"):
-        subprocess.run(["poetry", "update", "pretext"], check=True)
-    with pushd("../rsmanage"):
-        subprocess.run(["poetry", "update", "pretext"], check=True)
+    with pushd("../../bases/rsptx/interactives"):
+        if os.path.exists("./extra_dependencies"):
+            folders = [f for f in os.listdir("./extra_dependencies") if os.path.isdir(os.path.join("./extra_dependencies", f))]
+            for folder in folders:
+                subprocess.run(
+                    [
+                        "rsync",
+                        "-avz",
+                        os.path.join("./extra_dependencies", folder),
+                        "balance.runestoneacademy.org:/var/www/html/cdn/runestone",
+                    ],
+                    check=True,
+                )
+

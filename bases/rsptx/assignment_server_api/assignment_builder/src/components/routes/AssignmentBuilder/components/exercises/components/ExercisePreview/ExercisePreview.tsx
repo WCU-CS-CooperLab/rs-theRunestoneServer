@@ -4,6 +4,7 @@ import { useEffect, useReducer, useRef } from "react";
 
 import { renderRunestoneComponent } from "@/componentFuncs";
 import { Exercise } from "@/types/exercises";
+import { normalizeLegacyInlineMath } from "@/utils/legacyMath";
 
 export const ExercisePreview = ({
   htmlsrc
@@ -13,8 +14,7 @@ export const ExercisePreview = ({
 
   useEffect(() => {
     if (ref.current) {
-      console.log("ref here");
-      ref.current.innerHTML = htmlsrc;
+      ref.current.innerHTML = normalizeLegacyInlineMath(htmlsrc);
       renderRunestoneComponent(ref, { isCalledFromBuilder: true }).then(forceUpdate);
     }
   }, [htmlsrc]);
@@ -24,10 +24,10 @@ export const ExercisePreview = ({
       <MathJax>
         <style>
           {`
-            .ptx-runestone-container .CodeMirror-scroll {
+            .ptx-runestone-container .cm-scroller {
               max-height: none !important;
             }
-            .ptx-runestone-container .CodeMirror {
+            .ptx-runestone-container .cm-editor {
               height: auto !important;
             }
             .ptx-runestone-container table {
@@ -38,14 +38,14 @@ export const ExercisePreview = ({
             }
             .ptx-runestone-container th,
             .ptx-runestone-container td {
-              border: 1px solid #e2e8f0;
+              border: 1px solid var(--rs-border-solid);
               padding: 0.5rem;
               position: relative;
               vertical-align: top;
               min-width: 100px;
             }
             .ptx-runestone-container th {
-              background: #f8fafc;
+              background: var(--rs-neutral-50);
               font-weight: 600;
               text-align: left;
             }

@@ -13,11 +13,11 @@ The following is what you need to do to work on the javascript for a component t
 
    To have webpack monitor for changes, and rebuild the Runestone assets on file change, use ``npm run watch -- --env builddir=PATH_TO_BOOK_OUTPUT/_static``
 
-4. Set a ``stringparam`` in the PreteXt book for ``debug.rs.dev`` to ``true``. This will cause the book to load the development version of the Runestone assets. Without this flag, PreTeXt will look to download production assets from the Runestone CDN.  Note that it is not enough to just copy the new files to ``_static``; the PreTeXt must be built with the flag set for the pages to know what to load.
+4. Set a ``stringparams`` in the PreteXt book for ``debug.rs.dev`` to ``true``. This will cause the book to load the development version of the Runestone assets. Without this flag, PreTeXt will look to download production assets from the Runestone CDN.  Note that it is not enough to just copy the new files to ``_static``; the PreTeXt must be built with the flag set for the pages to know what to load.
    
-   If using the PreTeXt CLI, version 2.0 or greater, you can add a string param to a build target in your project file (i.e. as a child of the appropriate ``project/targets/target``) by adding the following: ``<stringparam debug.rs.dev="yes"/>``.  
+   If using the PreTeXt CLI, version 2.0 or greater, you can add a string param to a build target in your project file (i.e. as a child of the appropriate ``project/targets/target``) by adding the following: ``<stringparams debug.rs.dev="yes"/>``.  
    
-   If you don't already have a stringparam element, you might have to change the target from a self-closing tag to an element that can have a child.  Change ``<target name="web" format="html"/>`` to ``<target name="web" format="html"><stringparam debug.rs.dev="yes"/></target>``.
+   If you don't already have a stringparams element, you might have to change the target from a self-closing tag to an element that can have a child.  Change ``<target name="web" format="html"/>`` to ``<target name="web" format="html"><stringparams debug.rs.dev="yes"/></target>``.
 
 5. Run ``pretext build`` in the root folder of the book
 
@@ -26,3 +26,142 @@ The following is what you need to do to work on the javascript for a component t
 If you change your PreTeXt source, you just need to rerun 5 & 6. If you change your Runestone components code, rerun 3 (or use ``watch``) and then hard refresh your browser (Ctrl-F5).
 
 If you are still working with old RST-based books, you can simply use the ``runestone build`` command which automatically copies the files to the correct location.
+
+Unit tests
+~~~~~~~~~~
+
+The components have a `vitest <https://vitest.dev>`_-based unit test suite
+that runs in a jsdom environment — no book build, server, or browser needed.
+Tests live next to each component in
+``runestone/<component>/test/*.test.js``.
+
+Running the tests
+.................
+
+From ``bases/rsptx/interactives``::
+
+    npm install        # first time only
+    npm test           # run the whole suite once
+    npm run test:watch # re-run on file change while developing
+
+To run a single file or filter by test name::
+
+    npx vitest run runestone/activecode/test/activecode.test.js
+    npx vitest run -t "history scrubber"
+
+How the harness works
+.....................
+
+The pieces, all under ``bases/rsptx/interactives``:
+
+*   ``vitest.config.js`` — configures the jsdom environment and aliases
+    ``common/js/renderComponent.js`` to a stub (the real module imports
+    ``webpack.index.js`` and with it every component in the repo).
+*   ``test-support/setup.js`` — runs before every test file.  It defines a
+    minimal logged-out ``eBookConfig``, polyfills ``localStorage``, patches
+    jsdom's ``Range`` for CodeMirror, and imports ``bookfuncs.js`` first to
+    break the ``bookfuncs``/``runestonebase`` circular import.
+*   ``test-support/jquery-globals.js`` — provides the page globals ``$`` and
+    ``jQuery`` (plus tiny jQuery UI slider/resizable stubs).  On a real book
+    page these come from Sphinx/PreTeXt; in tests, a component that still
+    uses jQuery must import this shim explicitly at the top of its test file.
+    **Do not import it in tests for a component that has been migrated off
+    jQuery** — a passing suite without the shim is the proof that the
+    component no longer depends on it.
+
+Writing tests
+.............
+
+Tests build a DOM fixture the same way a book page does and construct the
+component directly, for example::
+
+    document.body.innerHTML = `
+      <div class="runestone">
+        <div data-component="activecode" id="test_ac_1" class="ac_section">
+          <textarea data-lang="python">print('hello')</textarea>
+        </div>
+      </div>`;
+    let ac = new ActiveCode({
+        orig: document.getElementById("test_ac_1"),
+        useRunestoneServices: false,
+    });
+
+Skulpt really runs Python inside jsdom, so tests can click Run (or call
+``runProg()``) and assert on the output.  Note that stdout writes are
+appended from short timeouts, so ``await`` a ~50ms delay after ``runProg()``
+before asserting on the output element.
+
+If you add a feature or a new component, please include tests that verify it
+works.  ``runestone/activecode/test/`` is a good model to copy.
+
+The ActiveCode editor
+~~~~~~~~~~~~~~~~~~~~~
+
+ActiveCode's editor is `CodeMirror 6 <https://codemirror.net/>`_. The code
+that knows about CodeMirror lives in four modules in
+``runestone/activecode/js/``; keep CodeMirror imports there rather than in the
+ActiveCode classes.
+
+*   ``ac_editor.js`` — ``ACEditor``, which owns the CodeMirror
+    ``EditorView``.  The grader preview, LiveCode and book authors' own
+    scripts reach ``window.componentMap[id].editor``, so ``ACEditor`` keeps
+    the CodeMirror 5 names they use: ``getValue``, ``setValue``,
+    ``refresh``, ``getWrapperElement``, ``on("change", handler)`` (the
+    only CodeMirror 5 event) and the ``acEditEvent`` flag.  ``setValue`` is
+    not reported as a student edit, but does call ``change`` handlers.
+*   ``ac_languages.js`` — the CodeMirror language for each ``data-lang``
+    value.  See :doc:`new_language`.
+*   ``ac_regions.js`` — the read-only visible prefix (``^^^!``) and suffix
+    (``===!``), and the lines named by ``data-highlight-lines``.  Screen
+    readers can't see the fills or lock icons, so the editing area's
+    ``aria-describedby`` lists the locked and highlighted lines.  Moving the
+    cursor to another line announces "Locked" or "Highlighted" (or both)
+    after the screen reader reads a line that is, and "Editable" on
+    leaving the locked lines.  An edit refused by a lock is announced too
+    (at most every two seconds).
+*   ``ac_theme.js`` — the light and dark themes.
+
+RST books get their JavaScript from the ``legacy_support`` branch, which
+still uses CodeMirror 5.
+
+Themes
+......
+
+Unlike the rest of the components, the editor's colors are not CSS
+variables in ``variables.less``.  They are ordinary CodeMirror themes, so
+that other CodeMirror themes can be offered later.  ``registerTheme(name,
+{light, dark})`` in ``ac_theme.js`` registers a pair; each half is an
+``EditorView.theme(..., {dark})`` plus its ``syntaxHighlighting`` style.
+
+An editor shows the half that matches the page and switches when the page
+does.  The page is dark when ``<html>`` has PreTeXt's ``dark-mode`` class or
+Runestone's ``data-theme="dark"``.  The editor never reads
+``prefers-color-scheme``: PreTeXt has already folded it into the class.
+
+The default theme is ``vscode``, VS Code's Light+ and Dark+ colors from the
+``@uiw/codemirror-theme-vscode`` package, without the package's font.  The
+few colors that fell below WCAG AA contrast (4.5:1) on the background or a
+line fill are adjusted in ``ac_theme.js``, and ``ac_theme.test.js`` checks
+every color.  ``runestone``, the colors
+ActiveCode had under CodeMirror 5, is also registered.  ``ACEditor``'s
+``theme`` option picks a theme by name, but nothing lets readers or courses
+choose one yet.  Font and size are in
+``editorLayout``, shared by every theme, and the fills for locked and
+highlighted lines are in ``ac_regions.js`` with a light and a dark value.
+
+Autocomplete
+............
+
+Instructors choose how much completion the editor offers with the
+*ActiveCode Autocomplete* setting on the Course Settings page.  It is stored
+as the ``ac_autocomplete`` course attribute and reaches the page as
+``eBookConfig.course_attrs.ac_autocomplete``:
+
+*   ``off`` — no completion.
+*   ``on_request`` — Ctrl-Space completes words already in the code.  This
+    is the default, and what a page with no Runestone server behind it gets.
+*   ``as_you_type`` — suggestions pop up while typing: the language's own
+    where its CodeMirror package has them, otherwise words in the code plus
+    a keyword list from ``ac_languages.js``.
+
+Timed exams never go beyond ``on_request``.

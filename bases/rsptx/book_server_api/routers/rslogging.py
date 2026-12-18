@@ -11,9 +11,9 @@
 # Standard library
 # ----------------
 import json
+import os
 import re
 from typing import Optional
-
 
 # Third-party imports
 # -------------------
@@ -29,6 +29,7 @@ from fastapi import (
 )
 import boto3
 import botocore
+import botocore.config
 from fastapi.responses import JSONResponse
 
 # Local application imports
@@ -51,7 +52,8 @@ from rsptx.db.crud import (
     fetch_user_chapter_progress,
     fetch_user_sub_chapter_progress,
     fetch_user,
-    is_server_feedback,
+    INTERACTION_ONLY_EVENTS,
+    is_interaction_event,
     update_sub_chapter_progress,
     update_user_state,
 )
@@ -112,13 +114,27 @@ async def log_book_event(
     # if entry.sid is there use that (likely for partner or group work)
     if not entry.sid:
         entry.sid = user.username
-    else:
+    elif entry.sid != user.username:
+        # Submitting work on behalf of another student (partner/group work).
+        # Only allow this when the target is enrolled in the same course, so a
+        # user cannot fabricate useinfo/answer records attributed to arbitrary
+        # accounts. This mirrors the same_class() check used by ``runlog`` for
+        # saving partner code.
+        if not await same_class(user, entry.sid):
+            rslogger.warning(
+                f"user {user.username} attempted to submit work for {entry.sid} "
+                "who is not in the same course"
+            )
+            return make_json_response(
+                status=status.HTTP_401_UNAUTHORIZED,
+                detail="You may only submit work for a partner in your course",
+            )
         rslogger.info(f"user {user.username} is submitting work for {entry.sid}")
 
     # Always use the server's time.
     entry.timestamp = canonical_utcnow()
     # The endpoint receives a ``course_name``, but the ``useinfo`` table calls this ``course_id``. Rename it.
-    useinfo_dict = entry.dict()
+    useinfo_dict = entry.model_dump()
     useinfo_dict["course_id"] = useinfo_dict.pop("course_name")
     # This will validate the fields.  If a field does not validate
     # an error will be raised and a 422 response code will be returned
@@ -131,8 +147,18 @@ async def log_book_event(
     rslogger.debug(useinfo_entry)
     idx = await create_useinfo_entry(useinfo_entry)
     response_dict = dict(timestamp=entry.timestamp)
-    if entry.event in EVENT2TABLE or entry.event == "selectquestion":
-        create_answer_table = True and entry.event != "selectquestion"
+    if (
+        entry.event in EVENT2TABLE
+        or entry.event in INTERACTION_ONLY_EVENTS
+        or entry.event == "selectquestion"
+    ):
+        # ``selectquestion`` and the interaction-only events (video, poll) have no
+        # answer table -- the useinfo row written above is the whole record -- but
+        # they still need to reach the scorer below.
+        create_answer_table = (
+            entry.event != "selectquestion"
+            and entry.event not in INTERACTION_ONLY_EVENTS
+        )
         if entry.event == "unittest":
             # info we need looks like: "act":"percent:100.0:passed:2:failed:0"
             if not re.match(r"^percent:\d+(\.\d+)?:passed:\d+:failed:\d+$", entry.act):
@@ -164,29 +190,31 @@ async def log_book_event(
         if create_answer_table:
             rcd = runestone_component_dict[EVENT2TABLE[entry.event]]
             valid_table = rcd.validator.from_orm(entry)  # type: ignore
-            # Do server-side grading if needed.
-            if feedback := await is_server_feedback(entry.div_id, user.course_name):
-                # The grader should also be defined if there's feedback.
-                assert rcd.grader
-                response_dict.update(await rcd.grader(valid_table, feedback))
-
             ans_idx = await create_answer_table_entry(valid_table, entry.event)
             rslogger.debug(ans_idx)
-        if entry.event != "timedExam" and entry.event != "selectquestion":
-            course = await fetch_course(user.course_name)
-            if course.timezone:
-                tz = course.timezone
-            else:
-                if hasattr(request.state, "timezone"):
-                    tz = request.state.timezone
-                    rslogger.debug(f"Using timezone {tz} from request state")
-                else:
-                    tz = "UTC"
-            scoreSpec = await grade_submission(user, entry, tz)
-            response_dict.update(scoreSpec.dict())
+        if entry.event in INTERACTION_ONLY_EVENTS:
+            # Only score acts that represent real student activity; a video logs
+            # a "ready" event as soon as the player is built, and that must not
+            # earn credit for loading the page.
+            if is_interaction_event(entry.event, entry.act):
+                scoreSpec = await grade_submission(user, entry)
+                response_dict.update(scoreSpec.model_dump())
+        elif entry.event != "timedExam" and entry.event != "selectquestion":
+            scoreSpec = await grade_submission(user, entry)
+            response_dict.update(scoreSpec.model_dump())
 
     if idx:
-        return make_json_response(status=status.HTTP_201_CREATED, detail=response_dict)
+        # ``detail`` doubles as the score spec for the book JS. Events that are never
+        # graded -- ``view_toggle``, ``selectquestion``, ``parsonsMove`` and friends --
+        # used to come back as a bare ``{"timestamp": ...}``, which is truthy, so the
+        # client tried to render a score update for an ungraded event and threw. Send
+        # nothing at all when there is no score (or grader feedback) to report, so the
+        # client can tell the two apart. See issue #1393.
+        scored = len(response_dict) > 1
+        return make_json_response(
+            status=status.HTTP_201_CREATED,
+            detail=response_dict if scored else None,
+        )
     else:
         return make_json_response(status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
@@ -218,6 +246,12 @@ def set_tz_offset(
     response = JSONResponse(
         status_code=status.HTTP_200_OK, content=json.dumps({"detail": "success"})
     )
+    # NOTE: http.cookies (used by set_cookie) wraps this value in double quotes and
+    # octal-escapes the JSON commas (e.g. `,` -> `\054`). Server-side readers
+    # (Starlette/FastAPI, web2py) unquote this automatically, but the client-side
+    # reader in bookfuncs.js (getCookie("RS_info")) depends on this exact format:
+    # it replaces `\054` with `,` and double-parses to undo the quoting. Do not
+    # change this encoding without updating bookfuncs.js to match.
     response.set_cookie(key="RS_info", value=str(json.dumps(values)))
     rslogger.debug(
         f"setting timezone offset in session {tzreq.timezoneoffset} hours for zone"
@@ -261,9 +295,11 @@ async def runlog(request: Request, response: Response, data: LogRunIncoming):
 
     # everything after this assumes that the user is logged in
 
-    useinfo_dict = data.dict()
+    useinfo_dict = data.model_dump()
     edit_distance = useinfo_dict.pop("editDist", None)
     cps = useinfo_dict.pop("changesPerSecond", None)
+    assignment_id = useinfo_dict.pop("assignment_id", None)
+    selector_id = useinfo_dict.pop("selector_id", None)
     useinfo_dict["course_id"] = useinfo_dict.pop("course")
     utcnow = canonical_utcnow()
     useinfo_dict["timestamp"] = utcnow
@@ -277,6 +313,23 @@ async def runlog(request: Request, response: Response, data: LogRunIncoming):
             useinfo_dict["event"] = "activecode"
 
     await create_useinfo_entry(UseinfoValidation(**useinfo_dict))
+
+    # A run is the only record of work on a program with no unit tests, so a
+    # question scored on interaction has to be graded here; nothing reaches
+    # ``log_book_event`` for it. ``grade_submission`` ignores runs for every
+    # other scoring policy and waits for the ``unittest`` event instead.
+    score_spec = await grade_submission(
+        request.state.user,
+        LogItemIncoming(
+            event=useinfo_dict["event"],
+            act=useinfo_dict["act"],
+            div_id=data.div_id,
+            course_name=data.course,
+            sid=data.sid,
+            assignment_id=assignment_id,
+            selector_id=selector_id,
+        ),
+    )
 
     # Now add an entry to the code table - in the code table we use the name
     # acid (activecode id) instead of div_id -- just to be difficult
@@ -307,7 +360,16 @@ async def runlog(request: Request, response: Response, data: LogRunIncoming):
                     ],
                 )
 
-    return make_json_response(status=status.HTTP_201_CREATED)
+    # As with ``log_book_event``, ``detail`` carries a score spec only when the run
+    # was graded, so the client can update the score shown on an assignment page.
+    run_scored = score_spec.assigned and score_spec.how_to_score in (
+        "interact",
+        "interaction",
+    )
+    return make_json_response(
+        status=status.HTTP_201_CREATED,
+        detail=score_spec.model_dump() if run_scored else None,
+    )
 
 
 async def same_class(user1: AuthUserValidator, user2: str) -> bool:
@@ -339,7 +401,7 @@ async def updatelastpage(
         return make_json_response(detail="No Data")
 
     if request.state.user:
-        lpd = request_data.dict()
+        lpd = request_data.model_dump()
         rslogger.debug(f"{lpd=}")
         user = request.state.user
 
@@ -574,8 +636,13 @@ async def create_upload_file(request: Request, file: UploadFile, div_id: str):
 
     contents = await file.read()  # these contents are bytes not a string
 
+    # The filename is shown back to instructors in the grader, so keep only
+    # characters that are safe both in an S3 key and in HTML.
+    filename = os.path.basename(file.filename or "")
+    filename = re.sub(r"[^A-Za-z0-9._-]", "_", filename).lstrip(".") or "upload"
+
     # create the file Key
-    fkey = f"{request.state.user.course_name}/{div_id}/{request.state.user.username}/{file.filename}"
+    fkey = f"{request.state.user.course_name}/{div_id}/{request.state.user.username}/{filename}"
     rslogger.debug(f"file key = {fkey} bucket = {settings.bucket}")
     client.put_object(
         Bucket=settings.bucket,
@@ -585,7 +652,7 @@ async def create_upload_file(request: Request, file: UploadFile, div_id: str):
         Metadata={"x-amz-meta-my-key": "your-value"},
     )
 
-    return {"filename": file.filename}
+    return {"filename": filename}
 
 
 @router.post("/update_reading_score")
@@ -602,7 +669,7 @@ async def update_reading_score(request: Request, data: ReadingAssignmentSpec):
 async def get_datafile(
     request: Request,
     course_id: str,
-    acid: str = None,
+    acid: Optional[str] = None,
     response_class=JSONResponse,
 ):
     """
@@ -622,8 +689,8 @@ async def get_datafile(
 async def get_source_code(
     request: Request,
     course_id: str,
-    acid: str = None,
-    filename: str = None,
+    acid: Optional[str] = None,
+    filename: Optional[str] = None,
     response_class=JSONResponse,
 ):
     """
@@ -653,13 +720,16 @@ async def get_source_code(
     if db_result:
         # Found data, unpack desired fields
         file_contents = db_result.main_code
+        is_binary = db_result.is_binary
         if db_result.filename:
             filename = db_result.filename
     else:
         file_contents = None
+        is_binary = None
 
     response_bundle = {
         "filename": filename,
         "file_contents": file_contents,
+        "is_binary": is_binary,
     }
     return make_json_response(detail=response_bundle)

@@ -1,15 +1,8 @@
+import { GraderQuestionStats, GraderStudentAnswer } from "@store/grader/grader.logic.api";
 import { useCallback, useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
-import {
-  GraderQuestionStats,
-  GraderStudentAnswer
-} from "@store/grader/grader.logic.api";
-
-import {
-  findFirstUngradedSid,
-  findNextUngradedSid
-} from "../state/graderSelectors";
+import { findFirstUngradedSid, findNextUngradedSid } from "../state/graderSelectors";
 import { useGraderTourContext } from "../tour/GraderTourContext";
 
 export interface StudentNavigation {
@@ -33,10 +26,12 @@ interface Options {
   dirtySids?: ReadonlySet<string>;
 
   questions?: ReadonlyArray<GraderQuestionStats>;
+  activeSid?: string;
+  routeSid?: (sid: string) => string;
 }
 
 export const useStudentNavigation = (opts: Options): StudentNavigation => {
-  const { answers, question, dirtySids, questions } = opts;
+  const { answers, question, dirtySids, questions, activeSid: activeSidOverride, routeSid } = opts;
   const params = useParams();
   const navigate = useNavigate();
   const { isDemo, demoSelected, setDemoSelected } = useGraderTourContext();
@@ -44,7 +39,7 @@ export const useStudentNavigation = (opts: Options): StudentNavigation => {
   const aid = Number(params.assignmentId);
   const qid = Number(params.questionId);
   const sidParam = params.sid;
-  const activeSid = isDemo ? demoSelected?.sid : sidParam;
+  const activeSid = isDemo ? demoSelected?.sid : (activeSidOverride ?? sidParam);
 
   const currentIndex = useMemo(() => {
     if (!activeSid) return -1;
@@ -60,8 +55,7 @@ export const useStudentNavigation = (opts: Options): StudentNavigation => {
     if (!questions || !qid) return -1;
     return questions.findIndex((q) => q.id === qid);
   }, [questions, qid]);
-  const prevQuestion =
-    questionIndex > 0 ? questions![questionIndex - 1] : undefined;
+  const prevQuestion = questionIndex > 0 ? questions![questionIndex - 1] : undefined;
   const nextQuestion =
     questionIndex >= 0 && questions && questionIndex < questions.length - 1
       ? questions[questionIndex + 1]
@@ -74,20 +68,22 @@ export const useStudentNavigation = (opts: Options): StudentNavigation => {
     (sid: string) => {
       if (isDemo) {
         const row = answers.find((a) => a.sid === sid) ?? null;
+
         setDemoSelected(row);
         return;
       }
-      navigate(`/grader/${aid}/questions/${qid}/students/${encodeURIComponent(sid)}`);
+      const routeValue = routeSid ? routeSid(sid) : sid;
+
+      navigate(`/grader/${aid}/questions/${qid}/students/${encodeURIComponent(routeValue)}`);
     },
-    [aid, qid, answers, isDemo, navigate, setDemoSelected]
+    [aid, qid, answers, isDemo, navigate, routeSid, setDemoSelected]
   );
 
   const goToQuestion = useCallback(
-    (targetQid: number, opts?: { selectLast?: boolean }) => {
+    (targetQid: number, options?: { selectLast?: boolean }) => {
       if (isDemo) return;
       navigate(`/grader/${aid}/questions/${targetQid}`, {
-
-        state: opts?.selectLast ? { selectLast: true } : undefined
+        state: options?.selectLast ? { selectLast: true } : undefined
       });
     },
     [aid, isDemo, navigate]
@@ -97,7 +93,6 @@ export const useStudentNavigation = (opts: Options): StudentNavigation => {
     if (hasPrevStudent) {
       goTo(answers[currentIndex - 1].sid);
     } else if (prevQuestion) {
-
       goToQuestion(prevQuestion.id, { selectLast: true });
     }
   }, [hasPrevStudent, currentIndex, answers, goTo, prevQuestion, goToQuestion]);
@@ -114,6 +109,7 @@ export const useStudentNavigation = (opts: Options): StudentNavigation => {
     const nextSid = findNextUngradedSid(answers, currentIndex, question, {
       dirtySids
     });
+
     if (nextSid) {
       goTo(nextSid);
       return true;

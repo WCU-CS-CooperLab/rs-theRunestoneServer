@@ -14,7 +14,6 @@ from .redirect import Redirect
 from .request import Request
 from .tool_config import ToolConfAbstract
 
-
 RED = t.TypeVar("RED")
 REQ = t.TypeVar("REQ", bound=Request)
 TCONF = t.TypeVar("TCONF", bound=ToolConfAbstract)
@@ -208,7 +207,7 @@ class OIDCLogin(t.Generic[REQ, TCONF, SES, COOK, RED]):
         main_msg: t.Optional[str] = None,
         click_msg: t.Optional[str] = None,
         loading_msg: t.Optional[str] = None,
-        **kwargs
+        **kwargs,
     ) -> "OIDCLogin":
         # pylint: disable=unused-argument
         self._cookies_check = True

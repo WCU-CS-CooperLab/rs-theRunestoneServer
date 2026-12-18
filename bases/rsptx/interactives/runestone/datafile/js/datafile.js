@@ -23,6 +23,7 @@ class DataFile extends RunestoneBase {
         this.divid = orig.id;
         this.dataEdit = this.parseBooleanAttribute(orig, "data-edit");
         this.isImage = this.parseBooleanAttribute(orig, "data-isimage");
+        this.isBinary = this.parseBooleanAttribute(orig, "data-isbinary");
         this.fileName = orig.dataset.filename || null;
         this.displayClass = "block"; // Users can specify the non-edit component to be hidden--default is not hidden
         if (this.parseBooleanAttribute(orig, "data-hidden")) {
@@ -43,7 +44,8 @@ class DataFile extends RunestoneBase {
             }
         }
         // search for a parent div with the class 'datafile_caption' in plain javascript
-        let captionDiv = this.containerDiv.parentElement?.querySelector(".datafile_caption");
+        let captionDiv =
+            this.containerDiv.parentElement?.querySelector(".datafile_caption");
         if (captionDiv && this.displayClass === "none") {
             // hide the captionDiv if the datafile is hidden
             captionDiv.style.display = "none";
@@ -59,6 +61,7 @@ class DataFile extends RunestoneBase {
         this.containerDiv.id = this.divid;
         this.containerDiv.style.display = this.displayClass;
         this.containerDiv.innerHTML = this.origElem.innerHTML;
+        this.copyDataAttributes();
         this.origElem.replaceWith(this.containerDiv);
     }
     createTextArea() {
@@ -68,7 +71,15 @@ class DataFile extends RunestoneBase {
         if (this.numberOfCols) this.containerDiv.cols = this.numberOfCols;
         this.containerDiv.innerHTML = this.origElem.innerHTML;
         this.containerDiv.classList.add("datafiletextfield");
+        this.copyDataAttributes();
         this.origElem.replaceWith(this.containerDiv);
+    }
+    copyDataAttributes() {
+        for (const attr of this.origElem.attributes) {
+            if (attr.name.startsWith("data-")) {
+                this.containerDiv.setAttribute(attr.name, attr.value);
+            }
+        }
     }
 }
 
@@ -78,13 +89,15 @@ class DataFile extends RunestoneBase {
 =================================*/
 
 document.addEventListener("runestone:login-complete", function () {
-    document.querySelectorAll("[data-component=datafile]").forEach(function (el) {
-        try {
-            dfList[el.id] = new DataFile({ orig: el });
-        } catch (err) {
-            console.log(`Error rendering DataFile ${el.id}`);
-        }
-    });
+    document
+        .querySelectorAll("[data-component=datafile]")
+        .forEach(function (el) {
+            try {
+                dfList[el.id] = new DataFile({ orig: el });
+            } catch (err) {
+                console.log(`Error rendering DataFile ${el.id}`);
+            }
+        });
 });
 
 if (typeof window.component_factory === "undefined") {

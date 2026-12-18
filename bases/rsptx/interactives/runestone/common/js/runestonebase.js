@@ -15,15 +15,25 @@
  * 4.   provide a Selenium based unit test
  */
 
-import { pageProgressTracker } from "./bookfuncs.js";
-//import "./../styles/runestone-custom-sphinx-bootstrap.css";
+import { pageProgressTracker } from "./page-progress.js";
+import { getDataValue } from "./domutil.js";
+//import "./../styles/runestone.css";
 
-var NO_DECORATE = ["parsonsMove", "showeval", "video", "poll", "view_toggle",
-    "dashboard", "selectquestion", "codelens", "peer"]
+var NO_DECORATE = [
+    "parsonsMove",
+    "showeval",
+    "video",
+    "poll",
+    "view_toggle",
+    "dashboard",
+    "selectquestion",
+    "codelens",
+    "peer",
+];
 export default class RunestoneBase {
     constructor(opts) {
         this.component_ready_promise = new Promise(
-            (resolve) => (this._component_ready_resolve_fn = resolve)
+            (resolve) => (this._component_ready_resolve_fn = resolve),
         );
         this.optional = false;
         if (typeof window.allComponents === "undefined") {
@@ -40,7 +50,10 @@ export default class RunestoneBase {
             if (opts.enforceDeadline) {
                 this.deadline = opts.deadline;
             }
-            this.optional = this.parseBooleanAttribute(opts.orig, "data-optional");
+            this.optional = this.parseBooleanAttribute(
+                opts.orig,
+                "data-optional",
+            );
             if (opts.selector_id) {
                 this.selector_id = opts.selector_id;
             }
@@ -61,23 +74,19 @@ export default class RunestoneBase {
                 // is to look for doAssignment in the URL and then grab
                 // the assignment name from the heading.
                 if (location.href.indexOf("doAssignment") >= 0) {
-                    this.timedWrapper = $("h1#assignment_name").text();
+                    this.timedWrapper =
+                        document.querySelector("h1#assignment_name")
+                            ?.textContent || "";
                 } else {
                     this.timedWrapper = null;
                 }
             }
-            if ($(opts.orig).data("question_label")) {
-                this.question_label = $(opts.orig).data("question_label");
+            if (opts.orig && getDataValue(opts.orig, "question_label")) {
+                this.question_label = getDataValue(opts.orig, "question_label");
             }
             this.is_toggle = true ? opts.is_toggle : false;
             this.is_select = true ? opts.is_select : false;
         }
-        this.mjelements = [];
-        let self = this;
-        this.mjReady = new Promise(function (resolve, reject) {
-            self.mjresolver = resolve;
-        });
-        this.aQueue = new AutoQueue();
         if (opts && typeof opts.preamble !== "undefined") {
             this.preamble = opts.preamble;
             let y = document.createElement("div");
@@ -88,9 +97,8 @@ export default class RunestoneBase {
             opts.orig.appendChild(y);
             y.id = "ltx_preamble";
             y.style.display = "none";
-            // Add the preamble to the queue object so it can prepend it to
-            // future MathJax processing
-            this.aQueue.preamble = y
+            // queueMathJax typesets this before the component's own math.
+            this.preambleDiv = y;
         }
 
         this.jsonHeaders = new Headers({
@@ -153,7 +161,7 @@ export default class RunestoneBase {
         if (this.selector_id) {
             eventInfo.div_id = this.selector_id.replace(
                 "-toggleSelectedQuestion",
-                ""
+                "",
             );
             eventInfo.event = "selectquestion";
             eventInfo.act = "interaction";
@@ -181,10 +189,11 @@ export default class RunestoneBase {
                 method: "POST",
                 headers: this.jsonHeaders,
                 body: JSON.stringify(eventInfo),
-            }
+            },
         );
+        let response;
         try {
-            var response = await fetch(request);
+            response = await fetch(request);
             if (!response.ok) {
                 if (response.status === 422) {
                     // Get details about why this is unprocesable.
@@ -194,7 +203,7 @@ export default class RunestoneBase {
                 } else if (response.status == 401) {
                     post_return = await response.json();
                     console.log(
-                        `Missing authentication token ${post_return.detail}`
+                        `Missing authentication token ${post_return.detail}`,
                     );
                     throw new Error("Missing authentication token");
                 }
@@ -202,69 +211,85 @@ export default class RunestoneBase {
                     Status: ${response.status}`);
             }
             post_return = await response.json();
-            let scoreSpec = post_return.detail;
-            let gradeBox = null;
-            if (this.selector_id) {
-                let selector_id = this.selector_id.replace(
-                    "-toggleSelectedQuestion",
-                    ""
-                );
-                gradeBox = document.getElementById(`${selector_id}_score`);
-            } else {
-                gradeBox = document.getElementById(`${this.divid}_score`);
-            }
-            if (gradeBox && !this.isTimed && scoreSpec.score) {
-                this.updateScores(gradeBox, scoreSpec);
-            }
         } catch (e) {
             let detail = "none";
             if (post_return && post_return.detail) {
                 detail = post_return.detail;
             }
+            // ``response`` is unset if fetch itself rejected.
+            let statusCode = response ? response.status : "no response";
             if (eBookConfig.useRunestoneServices) {
                 alert(`Error: Your action was not saved!
                     The error was ${e}
-                    Status Code: ${response.status}
+                    Status Code: ${statusCode}
                     Detail: ${JSON.stringify(detail, null, 4)}.
                     Please report this error!`);
             }
             // send a request to save this error
             console.log(
-                `Error: ${e} Detail: ${detail} Status Code: ${response.status}`
+                `Error: ${e} Detail: ${detail} Status Code: ${statusCode}`,
             );
+            return post_return;
         }
+        // The log entry is saved. Everything below only updates the score display on
+        // an assignment page; a failure here is a display bug, not a lost submission,
+        // so it must never reach the alert above. See issue #1393.
+        this.showReturnedScore(post_return);
         return post_return;
     }
     // update the score for the question and the total score
     // the presence of the gradeBox is used to determine if we are on an assignment page.
     updateScores(gradeBox, scoreSpec) {
         if (!scoreSpec.assigned || scoreSpec.score === null) {
-            document.getElementById(`${this.divid}_message`).innerHTML = "Score not updated.  Submissions are closed.";
+            // Not every component has a matching message div, and select questions
+            // name theirs after the selector rather than the rendered question.
+            let messageBox = document.getElementById(`${this.divid}_message`);
+            if (messageBox) {
+                messageBox.innerHTML =
+                    "Score not updated.  Submissions are closed.";
+            }
             return;
         }
         let scoreSpan = gradeBox.getElementsByClassName("qscore")[0];
         if (scoreSpan) {
             scoreSpan.innerHTML = scoreSpec.score.toFixed(1);
         }
-        let allScores = document.getElementsByClassName("qscore");
-        let allmax = document.getElementsByClassName("qmaxscore");
-        let total = 0;
-        let max = 0;
-        for (let i = 0; i < allScores.length; i++) {
-            total += parseFloat(allScores[i].innerHTML);
-            max += parseFloat(allmax[i].innerHTML);
-        }
         let totalSpan = document.getElementById("total_score");
-        if (totalSpan) {
-            totalSpan.innerHTML = total.toFixed(1);
-        }
         let maxSpan = document.getElementById("total_max");
-        if (maxSpan) {
-            maxSpan.innerHTML = max;
-        }
         let percentSpan = document.getElementById("total_percent");
-        if (percentSpan) {
-            percentSpan.innerHTML = ((total / max) * 100).toFixed(2);
+        // Each response carries the server's unrounded assignment total,
+        // including reading pages. Never derive it from rounded DOM scores.
+        if (totalSpan && typeof scoreSpec.total_score === "number") {
+            let total = scoreSpec.total_score;
+            totalSpan.innerHTML = total.toFixed(1);
+            if (maxSpan && percentSpan) {
+                let max = parseFloat(maxSpan.innerHTML);
+                if (max > 0) {
+                    percentSpan.innerHTML = ((total / max) * 100).toFixed(2);
+                }
+            }
+        }
+    }
+
+    // Update the score shown on an assignment page from the score spec a logging
+    // endpoint returned in ``detail``. Never throws: the answer is already saved.
+    showReturnedScore(post_return) {
+        try {
+            let scoreSpec = post_return ? post_return.detail : null;
+            // Only graded events come back with a score spec. Ungraded ones --
+            // view_toggle, selectquestion, parsonsMove and friends -- have no score
+            // to report, so there is nothing to update.
+            if (scoreSpec && "assigned" in scoreSpec && !this.isTimed) {
+                let boxId = this.selector_id
+                    ? this.selector_id.replace("-toggleSelectedQuestion", "")
+                    : this.divid;
+                let gradeBox = document.getElementById(`${boxId}_score`);
+                if (gradeBox) {
+                    this.updateScores(gradeBox, scoreSpec);
+                }
+            }
+        } catch (e) {
+            console.error(`Could not update the score display: ${e}`);
         }
     }
 
@@ -287,6 +312,14 @@ export default class RunestoneBase {
         if (typeof eventInfo.errinfo !== "undefined") {
             eventInfo.errinfo = eventInfo.errinfo.toString();
         }
+        // A run is graded when the question is scored on interaction, which needs
+        // the same assignment and selectquestion context as ``logBookEvent``.
+        if (this.selector_id) {
+            eventInfo.selector_id = this.selector_id;
+        }
+        if (window.assignmentId) {
+            eventInfo.assignment_id = window.assignmentId;
+        }
         if (
             eBookConfig.isLoggedIn &&
             eBookConfig.useRunestoneServices &&
@@ -298,7 +331,7 @@ export default class RunestoneBase {
                     method: "POST",
                     headers: this.jsonHeaders,
                     body: JSON.stringify(eventInfo),
-                }
+                },
             );
             let response = await fetch(request);
             if (!response.ok) {
@@ -307,23 +340,24 @@ export default class RunestoneBase {
                     alert(`Failed to save your code
                         Status is ${response.status}
                         Detail: ${JSON.stringify(
-                        post_promise.detail,
-                        null,
-                        4
-                    )}`);
+                            post_promise.detail,
+                            null,
+                            4,
+                        )}`);
                 } else {
                     console.log(
                         `Did not save the code.
                          Status: ${response.status}
                          Detail: ${JSON.stringify(
-                            post_promise.detail,
-                            null,
-                            4
-                        )}`
+                             post_promise.detail,
+                             null,
+                             4,
+                         )}`,
                     );
                 }
             } else {
                 post_promise = await response.json();
+                this.showReturnedScore(post_promise);
             }
         }
         if (!this.isTimed || eBookConfig.debug) {
@@ -349,7 +383,7 @@ export default class RunestoneBase {
         // If true, this function will invoke ``indicate_component_ready()`` just before it returns. This is provided since most components are ready after this function completes its work.
         //
         // TODO: This defaults to false, to avoid causing problems with any components that haven't been updated and tested. After all Runestone components have been updated, default this to true and remove the extra parameter from most calls to this function.
-        will_be_ready = false
+        will_be_ready = false,
     ) {
         // Check if the server has stored answer
         let self = this;
@@ -374,7 +408,7 @@ export default class RunestoneBase {
             }
             if (!(data.div_id && data.course && data.event)) {
                 console.log(
-                    `A required field is missing data ${data.div_id}:${data.course}:${data.event}`
+                    `A required field is missing data ${data.div_id}:${data.course}:${data.event}`,
                 );
             }
             // If we are NOT in practice mode and we are not in a peer exercise
@@ -390,7 +424,7 @@ export default class RunestoneBase {
                         method: "POST",
                         body: JSON.stringify(data),
                         headers: this.jsonHeaders,
-                    }
+                    },
                 );
                 try {
                     let response = await fetch(request);
@@ -398,7 +432,9 @@ export default class RunestoneBase {
                     if (response.ok) {
                         data = await response.json();
                         data = data.detail;
-                        console.log(`Data from server: ${JSON.stringify(data)} calling repopulateFromStorage`);
+                        console.log(
+                            `Data from server: ${JSON.stringify(data)} calling repopulateFromStorage`,
+                        );
                         this.repopulateFromStorage(data);
                         this.attempted = true;
                         if (typeof data.correct !== "undefined") {
@@ -410,7 +446,7 @@ export default class RunestoneBase {
                         this.csresolver("server");
                     } else {
                         console.log(
-                            `HTTP Error getting results: ${response.statusText}`
+                            `HTTP Error getting results: ${response.statusText}`,
                         );
                         this.checkLocalStorage(); // just go right to local storage
                         console.log(`resolving checkServer with local data`);
@@ -524,17 +560,15 @@ export default class RunestoneBase {
                 this.caption = eBookConfig.useRunestoneServices
                     ? `Activity: ${this.question_label} ${this.caption}  <span class="runestone_caption_divid">(${this.divid})</span>`
                     : `Activity: ${this.question_label} ${this.caption}`; // Without runestone
-                $(capDiv).html(this.caption);
-                $(capDiv).addClass(`${elType}_caption`);
+                capDiv.innerHTML = this.caption;
+                capDiv.classList.add(`${elType}_caption`);
             } else {
                 // Display caption based on whether Runestone services have been detected
-                $(capDiv).html(
-                    eBookConfig.useRunestoneServices
-                        ? this.caption + " (" + this.divid + ")"
-                        : this.caption
-                ); // Without runestone
-                $(capDiv).addClass(`${elType}_caption`);
-                $(capDiv).addClass(`${elType}_caption_text`);
+                capDiv.innerHTML = eBookConfig.useRunestoneServices
+                    ? this.caption + " (" + this.divid + ")"
+                    : this.caption; // Without runestone
+                capDiv.classList.add(`${elType}_caption`);
+                capDiv.classList.add(`${elType}_caption_text`);
             }
             this.capDiv = capDiv;
             //this.outerDiv.parentNode.insertBefore(capDiv, this.outerDiv.nextSibling);
@@ -548,23 +582,23 @@ export default class RunestoneBase {
 
     checkCurrentAnswer() {
         console.log(
-            "Each component should provide an implementation of checkCurrentAnswer"
+            "Each component should provide an implementation of checkCurrentAnswer",
         );
     }
 
     async logCurrentAnswer() {
         console.log(
-            "Each component should provide an implementation of logCurrentAnswer"
+            "Each component should provide an implementation of logCurrentAnswer",
         );
     }
     renderFeedback() {
         console.log(
-            "Each component should provide an implementation of renderFeedback"
+            "Each component should provide an implementation of renderFeedback",
         );
     }
     disableInteraction() {
         console.log(
-            "Each component should provide an implementation of disableInteraction"
+            "Each component should provide an implementation of disableInteraction",
         );
     }
 
@@ -572,48 +606,53 @@ export default class RunestoneBase {
         return `${this.constructor.name}: ${this.divid}`;
     }
 
-    queueMathJax(component) {
-        if (typeof MathJax === "undefined") {
-            console.log("Error -- MathJax is not loaded");
-            return Promise.resolve(null);
-        } else {
-            // See - https://docs.mathjax.org/en/latest/advanced/typeset.html
-            // Per the above we should keep track of the promises and only call this
-            // a second time if all previous promises have resolved.
-            // Create a queue of components
-            // should wait until defaultPageReady is defined
-            // If defaultPageReady is not defined then just enqueue the components.
-            // Once defaultPageReady is defined
-            // the window.runestoneMathReady promise will be fulfilled when the
-            // initial typesetting is complete.
-            if (MathJax.typesetPromise) {
-                if (typeof window.runestoneMathReady !== "undefined") {
-                    return window.runestoneMathReady.then(() =>
-                        this.mjresolver(this.aQueue.enqueue(component))
-                    );
-                } else {
-                    return this.mjresolver(this.aQueue.enqueue(component));
-                }
-            } else {
-                console.log(`Waiting on MathJax!! ${MathJax.typesetPromise}`);
-                setTimeout(() => this.queueMathJax(component), 200);
-                console.log(`Returning mjready promise: ${this.mjReady}`);
-                return this.mjReady;
-            }
+    /**
+     * Queue MathJax rendering for `component`.
+     *
+     * This is the only MathJax entry point interactive components should use.
+     * It waits for the page's initial MathJax pass when one is configured. The
+     * returned promise always resolves to `null` when MathJax is unavailable
+     * or failed to load, allowing callers to perform their post-render layout
+     * and accessibility work in `.then()` without their own feature checks or
+     * polling. A genuine MathJax typesetting error still rejects the promise.
+     *
+     * MathJax 4 chains `typesetPromise` calls itself, so calls run in the
+     * order they are made (issue #1582). MathJax 3 does not, so for it the
+     * calls are chained here.
+     *
+     * Templates that define `window.runestoneMathReady` must settle it after
+     * either a successful initial typeset or a MathJax load failure.
+     */
+    async queueMathJax(component) {
+        const mathJax = await getMathJax();
+        if (!mathJax) return null;
+        if (this.preambleDiv) {
+            // Typesetting the preamble registers its \newcommand and
+            // \DeclareMathOperator definitions with the TeX input jax.
+            // Those definitions are global and persist for every later
+            // typesetPromise call on the page, so the component does not
+            // need its own copy of the preamble -- see issue #1248, where
+            // prepending a copy put the raw macro source on screen.
+            await typeset(mathJax, [this.preambleDiv]);
         }
+        return typeset(mathJax, [component]);
     }
 
     decorateStatus() {
         if (this.isTimed || eBookConfig.peer) return;
-        let rsDiv = $(this.containerDiv).closest("div.runestone")[0];
+        let rsDiv = this.containerDiv
+            ? this.containerDiv.closest("div.runestone")
+            : null;
         if (!rsDiv) return;
         rsDiv.classList.remove("notAnswered");
         rsDiv.classList.remove("isInCorrect");
         rsDiv.classList.remove("isCorrect");
-        let assignmentInfo = localStorage.getItem(`currentAssignmentInfo_${eBookConfig.course}`);
+        let assignmentInfo = localStorage.getItem(
+            `currentAssignmentInfo_${eBookConfig.course}`,
+        );
         let questions = [];
         if (assignmentInfo) {
-            questions = JSON.parse(assignmentInfo).questions
+            questions = JSON.parse(assignmentInfo).questions;
         }
         if (questions.indexOf(this.divid) >= 0) {
             rsDiv.classList.add("isAssigned");
@@ -630,82 +669,36 @@ export default class RunestoneBase {
     }
 }
 
-// Inspiration and lots of code for this solution come from
-// https://stackoverflow.com/questions/53540348/js-async-await-tasks-queue
-// The idea here is that until MathJax is ready we can just enqueue things
-// once mathjax becomes ready then we can drain the queue and continue as usual.
+// Resolve to the page's MathJax once its initial typesetting pass is done, or
+// to null when MathJax is missing or failed to load.
+async function getMathJax() {
+    // PreTeXt/Runestone pages resolve this after their initial page-level
+    // typesetting pass. Standalone pages can use MathJax's startup promise.
+    const readiness =
+        window.runestoneMathReady ?? globalThis.MathJax?.startup?.promise;
+    if (readiness) {
+        try {
+            await readiness;
+        } catch {
+            return null;
+        }
+    }
 
-class Queue {
-    constructor() {
-        this._items = [];
-    }
-    enqueue(item) {
-        this._items.push(item);
-    }
-    dequeue() {
-        return this._items.shift();
-    }
-    get size() {
-        return this._items.length;
-    }
+    const mathJax = globalThis.MathJax;
+    return typeof mathJax?.typesetPromise === "function" ? mathJax : null;
 }
 
-class AutoQueue extends Queue {
-    constructor() {
-        super();
-        this._pendingPromise = false;
+// MathJax 3 needs overlapping typesetPromise calls chained by the caller.
+let mathJax3Chain = Promise.resolve();
+
+function typeset(mathJax, elements) {
+    if (!mathJax.version?.startsWith("3.")) {
+        return mathJax.typesetPromise(elements);
     }
-
-    enqueue(component) {
-        return new Promise((resolve, reject) => {
-            super.enqueue({ component, resolve, reject });
-            this.dequeue();
-        });
-    }
-
-    async dequeue() {
-        if (this._pendingPromise) return false;
-
-        let item = super.dequeue();
-
-        if (!item) return false;
-        let qq = this;
-        try {
-            this._pendingPromise = true;
-
-            let payload = await window.runestoneMathReady
-                .then(async function () {
-                    console.log(
-                        `MathJax Ready -- dequeing a typesetting run for ${item.component.id} ${qq.preamble?.innerHTML}`
-                    );
-                    if (qq.preamble) {
-                        await MathJax.typesetPromise([qq.preamble])
-                        // Use insertAdjacentElement to preserve existing DOM elements and event listeners
-                        // instead of overwriting innerHTML which destroys event handlers
-                        let preambleDiv = document.createElement("div");
-                        preambleDiv.innerHTML = qq.preamble.innerHTML;
-                        item.component.insertAdjacentElement("afterbegin", preambleDiv);
-                        console.log(
-                            `MathJax typeset the preamble for ${item.component.id}`
-                        );
-                        return await MathJax.typesetPromise([item.component]);
-                    } else {
-                        return await MathJax.typesetPromise([item.component]);
-                    }
-                });
-
-            this._pendingPromise = false;
-            item.resolve(payload);
-        } catch (e) {
-            this._pendingPromise = false;
-            item.reject(e);
-        } finally {
-            // If there are more items in the queue, continue processing them
-            this.dequeue();
-        }
-
-        return true;
-    }
+    const run = mathJax3Chain.then(() => mathJax.typesetPromise(elements));
+    // A failed typeset rejects for its caller but must not stall later ones.
+    mathJax3Chain = run.catch(() => {});
+    return run;
 }
 
 window.RunestoneBase = RunestoneBase;

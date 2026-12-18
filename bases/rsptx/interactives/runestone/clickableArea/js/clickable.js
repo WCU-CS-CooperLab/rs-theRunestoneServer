@@ -54,7 +54,10 @@ export default class ClickableArea extends RunestoneBase {
     getQuestion() {
         for (var i = 0; i < this.origElem.childNodes.length; i++) {
             const node = this.origElem.childNodes[i];
-            if (node.nodeType === Node.ELEMENT_NODE && node.hasAttribute("data-question")) {
+            if (
+                node.nodeType === Node.ELEMENT_NODE &&
+                node.hasAttribute("data-question")
+            ) {
                 this.question = node;
                 this.question.classList.add("exercise-statement");
                 break;
@@ -65,7 +68,10 @@ export default class ClickableArea extends RunestoneBase {
         this.feedback = "";
         for (var i = 0; i < this.origElem.childNodes.length; i++) {
             const node = this.origElem.childNodes[i];
-            if (node.nodeType === Node.ELEMENT_NODE && node.hasAttribute("data-feedback")) {
+            if (
+                node.nodeType === Node.ELEMENT_NODE &&
+                node.hasAttribute("data-feedback")
+            ) {
                 this.feedback = node;
             }
         }
@@ -84,7 +90,9 @@ export default class ClickableArea extends RunestoneBase {
         this.containerDiv.appendChild(this.question);
         const origClass = this.origElem.getAttribute("class");
         if (origClass) {
-            this.containerDiv.classList.add(...origClass.split(" ").filter(Boolean));
+            this.containerDiv.classList.add(
+                ...origClass.split(" ").filter(Boolean),
+            );
         }
         this.newDiv = document.createElement("div");
         var newContent = this.origElem.innerHTML;
@@ -94,9 +102,29 @@ export default class ClickableArea extends RunestoneBase {
         this.newDiv.innerHTML = newContent;
         this.newDiv.classList.add("exercise-content");
         this.containerDiv.appendChild(this.newDiv);
+        this.createInstructions();
         this.createButtons();
         this.createFeedbackDiv();
+        this.createLiveRegion();
         this.origElem.replaceWith(this.containerDiv);
+    }
+    createInstructions() {
+        // The set of clickables is a group of checkboxes; name it with the
+        // question and describe how to work it from the keyboard.
+        if (this.question && !this.question.id) {
+            this.question.id = `${this.divid}_question`;
+        }
+        this.instructions = document.createElement("div");
+        this.instructions.id = `${this.divid}_instructions`;
+        this.instructions.className = "visuallyhidden";
+        this.instructions.textContent =
+            "Select all that apply. Press Tab to enter or leave the choices. Use the arrow keys to move between choices, Home or End to move to the first or last choice, and press Enter or the space bar to select or unselect a choice.";
+        this.containerDiv.appendChild(this.instructions);
+        this.newDiv.setAttribute("role", "group");
+        if (this.question && this.question.id) {
+            this.newDiv.setAttribute("aria-labelledby", this.question.id);
+        }
+        this.newDiv.setAttribute("aria-describedby", this.instructions.id);
     }
     createButtons() {
         this.submitButton = document.createElement("button"); // Check me button
@@ -113,8 +141,23 @@ export default class ClickableArea extends RunestoneBase {
     }
     createFeedbackDiv() {
         this.feedBackDiv = document.createElement("div");
+        // Announce the grading result when it is filled in.
+        this.feedBackDiv.setAttribute("aria-live", "polite");
         this.containerDiv.appendChild(document.createElement("br"));
         this.containerDiv.appendChild(this.feedBackDiv);
+    }
+    createLiveRegion() {
+        // Off screen region used to announce the running selection count.
+        this.liveRegion = document.createElement("div");
+        this.liveRegion.className = "visuallyhidden";
+        this.liveRegion.setAttribute("aria-live", "polite");
+        this.liveRegion.setAttribute("aria-atomic", "true");
+        this.containerDiv.appendChild(this.liveRegion);
+    }
+    announce(message) {
+        if (this.liveRegion) {
+            this.liveRegion.textContent = message;
+        }
     }
     /*===================================
     === Checking/restoring from storage ===
@@ -157,7 +200,9 @@ export default class ClickableArea extends RunestoneBase {
                     storageObj = JSON.parse(ex);
                 } catch (err) {
                     // error while parsing; likely due to bad value stored in storage
-                    console.log(`Error parsing stored ClickableArea data for ${this.divid}: ${err.message}`);
+                    console.log(
+                        `Error parsing stored ClickableArea data for ${this.divid}: ${err.message}`,
+                    );
                     error = true;
                 }
                 if (error || storageObj.timestamp < eBookConfig.termStartDate) {
@@ -171,7 +216,11 @@ export default class ClickableArea extends RunestoneBase {
                     // log answer to server
                     this.givenIndexArray = [];
                     for (var i = 0; i < this.clickableArray.length; i++) {
-                        if (this.clickableArray[i].classList.contains("clickable-clicked")) {
+                        if (
+                            this.clickableArray[i].classList.contains(
+                                "clickable-clicked",
+                            )
+                        ) {
                             this.givenIndexArray.push(i);
                         }
                     }
@@ -196,7 +245,11 @@ export default class ClickableArea extends RunestoneBase {
         } else {
             this.givenIndexArray = [];
             for (var i = 0; i < this.clickableArray.length; i++) {
-                if (this.clickableArray[i].classList.contains("clickable-clicked")) {
+                if (
+                    this.clickableArray[i].classList.contains(
+                        "clickable-clicked",
+                    )
+                ) {
                     this.givenIndexArray.push(i);
                 }
             }
@@ -211,7 +264,7 @@ export default class ClickableArea extends RunestoneBase {
         };
         localStorage.setItem(
             this.localStorageKey(),
-            JSON.stringify(storageObject)
+            JSON.stringify(storageObject),
         );
     }
     /*==========================
@@ -223,7 +276,8 @@ export default class ClickableArea extends RunestoneBase {
             const node = childNodes[i];
             if (
                 node.nodeType === Node.ELEMENT_NODE &&
-                (node.hasAttribute("data-correct") || node.hasAttribute("data-incorrect"))
+                (node.hasAttribute("data-correct") ||
+                    node.hasAttribute("data-incorrect"))
             ) {
                 this.manageNewClickable(node);
                 if (node.hasAttribute("data-correct")) {
@@ -310,36 +364,36 @@ export default class ClickableArea extends RunestoneBase {
                             this.ccIndex < this.ccArray.length &&
                             tmp ===
                                 Math.floor(
-                                    this.ccArray[this.ccIndex].split(",")[1]
+                                    this.ccArray[this.ccIndex].split(",")[1],
                                 ) &&
                             this.ccCounter ===
                                 Math.floor(
-                                    this.ccArray[this.ccIndex].split(",")[0]
+                                    this.ccArray[this.ccIndex].split(",")[0],
                                 )
                         ) {
                             this.manageNewClickable(
-                                tComponentArr[t].children[i].children[j]
+                                tComponentArr[t].children[i].children[j],
                             );
                             this.correctArray.push(
-                                tComponentArr[t].children[i].children[j]
+                                tComponentArr[t].children[i].children[j],
                             );
                             this.ccIndex++;
                         } else if (
                             this.ciIndex < this.ciArray.length &&
                             tmp ===
                                 Math.floor(
-                                    this.ciArray[this.ciIndex].split(",")[1]
+                                    this.ciArray[this.ciIndex].split(",")[1],
                                 ) &&
                             this.ccCounter ===
                                 Math.floor(
-                                    this.ciArray[this.ciIndex].split(",")[0]
+                                    this.ciArray[this.ciIndex].split(",")[0],
                                 )
                         ) {
                             this.manageNewClickable(
-                                tComponentArr[t].children[i].children[j]
+                                tComponentArr[t].children[i].children[j],
                             );
                             this.incorrectArray.push(
-                                tComponentArr[t].children[i].children[j]
+                                tComponentArr[t].children[i].children[j],
                             );
                             this.ciIndex++;
                         }
@@ -365,18 +419,101 @@ export default class ClickableArea extends RunestoneBase {
                 }
             }
         }
-        let self = this;
-        clickable.onclick = function () {
-            self.isAnswered = true;
-            if (this.classList.contains("clickable-clicked")) {
-                this.classList.remove("clickable-clicked");
-                this.classList.remove("clickable-incorrect");
-            } else {
-                this.classList.add("clickable-clicked");
-            }
+        // Expose each clickable as a checkbox so that a screen reader announces
+        // its selected state. Only one checkbox is in the page tab order; arrow
+        // keys move that tab stop through the group.
+        clickable.setAttribute("role", "checkbox");
+        clickable.setAttribute(
+            "tabindex",
+            this.clickableArray.length === 0 ? "0" : "-1",
+        );
+        clickable.setAttribute(
+            "aria-checked",
+            clickable.classList.contains("clickable-clicked")
+                ? "true"
+                : "false",
+        );
+        clickable.onclick = () => {
+            this.focusClickable(clickable);
+            this.toggleClickable(clickable);
         };
+        clickable.addEventListener("focus", () => {
+            this.setActiveClickable(clickable);
+        });
+        clickable.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter" || ev.key === " " || ev.key === "Spacebar") {
+                ev.preventDefault(); // keep the space bar from scrolling the page
+                this.toggleClickable(clickable);
+            } else if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+                ev.preventDefault();
+                this.moveClickableFocus(clickable, 1);
+            } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+                ev.preventDefault();
+                this.moveClickableFocus(clickable, -1);
+            } else if (ev.key === "Home") {
+                ev.preventDefault();
+                this.focusClickable(this.clickableArray[0]);
+            } else if (ev.key === "End") {
+                ev.preventDefault();
+                this.focusClickable(
+                    this.clickableArray[this.clickableArray.length - 1],
+                );
+            }
+        });
         this.clickableArray.push(clickable);
         this.clickableCounter++;
+    }
+    setActiveClickable(clickable) {
+        if (
+            this.interactionDisabled ||
+            !this.clickableArray.includes(clickable)
+        ) {
+            return;
+        }
+        for (const choice of this.clickableArray) {
+            choice.setAttribute("tabindex", choice === clickable ? "0" : "-1");
+        }
+    }
+    focusClickable(clickable) {
+        if (this.interactionDisabled || !clickable) {
+            return;
+        }
+        this.setActiveClickable(clickable);
+        clickable.focus();
+    }
+    moveClickableFocus(clickable, offset) {
+        const currentIndex = this.clickableArray.indexOf(clickable);
+        if (currentIndex === -1) {
+            return;
+        }
+        const nextIndex = Math.min(
+            this.clickableArray.length - 1,
+            Math.max(0, currentIndex + offset),
+        );
+        this.focusClickable(this.clickableArray[nextIndex]);
+    }
+    toggleClickable(clickable) {
+        if (this.interactionDisabled) {
+            return;
+        }
+        this.isAnswered = true;
+        const nowSelected = !clickable.classList.contains("clickable-clicked");
+        clickable.classList.toggle("clickable-clicked", nowSelected);
+        clickable.setAttribute("aria-checked", nowSelected ? "true" : "false");
+        if (!nowSelected) {
+            // Clear any grading marks left over from a previous Check Me
+            clickable.classList.remove("clickable-incorrect");
+            clickable.removeAttribute("aria-invalid");
+        }
+        this.announceSelectionCount();
+    }
+    announceSelectionCount() {
+        const selected = this.clickableArray.filter((el) =>
+            el.classList.contains("clickable-clicked"),
+        ).length;
+        this.announce(
+            `${selected} of ${this.clickableArray.length} choices selected.`,
+        );
     }
     /*======================================
     == Evaluation and displaying feedback ==
@@ -394,11 +531,14 @@ export default class ClickableArea extends RunestoneBase {
             }
         }
         for (let i = 0; i < this.incorrectArray.length; i++) {
-            if (this.incorrectArray[i].classList.contains("clickable-clicked")) {
+            if (
+                this.incorrectArray[i].classList.contains("clickable-clicked")
+            ) {
                 this.correct = false;
                 this.incorrectNum++;
             } else {
                 this.incorrectArray[i].classList.remove("clickable-incorrect");
+                this.incorrectArray[i].removeAttribute("aria-invalid");
             }
         }
         this.percent =
@@ -428,10 +568,20 @@ export default class ClickableArea extends RunestoneBase {
             this.feedBackDiv.className = "alert alert-info";
         } else {
             for (let i = 0; i < this.incorrectArray.length; i++) {
-                if (this.incorrectArray[i].classList.contains("clickable-clicked")) {
+                if (
+                    this.incorrectArray[i].classList.contains(
+                        "clickable-clicked",
+                    )
+                ) {
                     this.incorrectArray[i].classList.add("clickable-incorrect");
+                    // so a screen reader flags the choice when the reader
+                    // moves back over it
+                    this.incorrectArray[i].setAttribute("aria-invalid", "true");
                 } else {
-                    this.incorrectArray[i].classList.remove("clickable-incorrect");
+                    this.incorrectArray[i].classList.remove(
+                        "clickable-incorrect",
+                    );
+                    this.incorrectArray[i].removeAttribute("aria-invalid");
                 }
             }
             this.feedBackDiv.innerHTML =
@@ -450,11 +600,15 @@ export default class ClickableArea extends RunestoneBase {
     }
 
     disableInteraction() {
+        // The keydown handlers stay attached; they check this flag instead.
+        this.interactionDisabled = true;
         for (var i = 0; i < this.clickableArray.length; i++) {
             this.clickableArray[i].style.cursor = "initial";
             this.clickableArray[i].onclick = function () {
                 return;
             };
+            this.clickableArray[i].setAttribute("aria-disabled", "true");
+            this.clickableArray[i].setAttribute("tabindex", "-1");
         }
     }
 }
@@ -464,18 +618,20 @@ export default class ClickableArea extends RunestoneBase {
 ==   execute our code on them    ==
 =================================*/
 document.addEventListener("runestone:login-complete", function () {
-    document.querySelectorAll("[data-component=clickablearea]").forEach(function (el, index) {
-        if (!el.closest("[data-component=timedAssessment]")) {
-            // If this element exists within a timed component, don't render it here
-            try {
-                window.componentMap[el.id] = new ClickableArea({
-                    orig: el,
-                    useRunestoneServices: eBookConfig.useRunestoneServices,
-                });
-            } catch (err) {
-                console.log(`Error rendering ClickableArea Problem ${el.id}
+    document
+        .querySelectorAll("[data-component=clickablearea]")
+        .forEach(function (el, index) {
+            if (!el.closest("[data-component=timedAssessment]")) {
+                // If this element exists within a timed component, don't render it here
+                try {
+                    window.componentMap[el.id] = new ClickableArea({
+                        orig: el,
+                        useRunestoneServices: eBookConfig.useRunestoneServices,
+                    });
+                } catch (err) {
+                    console.log(`Error rendering ClickableArea Problem ${el.id}
                              Details: ${err}`);
+                }
             }
-        }
-    });
+        });
 });

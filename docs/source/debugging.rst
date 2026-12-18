@@ -7,7 +7,7 @@ The Runestone Server is a complex system, but it runs in production and serves m
 
 The rs repository is under continuous development so make sure that you keep it up to date by doing `git pull` frequently.  Like any system developed by humans sometimes bugs do creep into the main branch but we do our best to make sure that whatever gets pushed to main will start up and run.  If it doesn't those issues are normally fixed and corrected quickly, so it pays to keep current.
 
-Make sure that you are running the **rs** virtual environment.  Normally your shell will show you your current virtual environment by decorating the command prompt.  Also, make sure that you keep your virtual environment up to date.  If the pyproject.toml file changes or the poetry.lock file changes then you should update your virtual environment by running `poetry install --with=dev` from the root folder of the **rs** repository.
+Make sure that you are running the **rs** virtual environment.  Normally your shell will show you your current virtual environment by decorating the command prompt.  Also, make sure that you keep your virtual environment up to date.  If the pyproject.toml file changes or the uv.lock file changes then you should update your virtual environment by running `uv sync` from the root folder of the **rs** repository.
 
 Make sure that you run `build --core full` or `build --all full` command from the root folder, and pay attention to the status messages both for building the Wheels and for building the services.  If a service fails to build you should look at the log in the project folder for that service.
 
@@ -15,7 +15,7 @@ Many problems can be traced back to bad or missing environment variables.  Make 
 
 Use ``docker compose ps`` to check the status of the running services.
 
-You are trying to run the ``runestone build`` command but it fails with a stack trace, or you get command not found, or...   If you get a "command not found" error the most likely cause of that is that you have not activated the virtual environment.  Make sure that you have activated the **rs** virtual environment with the command ``poetry shell``  when you are in the ``/path/to/rs`` folder.
+You are trying to run the ``runestone build`` command but it fails with a stack trace, or you get command not found, or...   If you get a "command not found" error the most likely cause of that is that you have not activated the virtual environment.  Make sure that you have activated the **rs** virtual environment with the command ``source .venv/bin/activate``  when you are in the ``/path/to/rs`` folder.
 
 If you get an error when you are running runestone the first thing to do is to make sure you are running the version of the command you think you are running.  Run the command ``which runestone``, it should tell show you something like ``/path/to/rs/.venv/bin/runestone``  If the error indicates that a package or module is missing, make sure you update the virtual environment as described above.
 
@@ -30,7 +30,9 @@ When I run ``docker compose up -d`` and then try to access a page, I get a ``502
 * ``author`` - is the author service
 * ``assignment`` is the assignment server
 * ``/ns`` - is the book server.  We kept the name `ns` for backward compatibility
-* ``runestone`` - is the web2py server that handles the instructor interface, logging in, the peer instruction interface and the practice tool.  Each of these will migrate to new servers over time.  Again ``runestone`` was kept for backward compatibility.
+* ``/admin`` - is the admin server.  It handles logging in and registration, the instructor interface, and LTI launches.  It also answers any URL that no other service claims, so if you land somewhere unexpected this is the log to check.
+* ``/dash`` - is the instructor visualization server (``dash``). Its charts are built by the ``dash_worker`` service, so if a page loads but a chart never appears, check the ``dash_worker`` log too.
+* ``/staticAssets`` and the book pages themselves are served by the proxy (caddy or nginx) straight from disk, so a 404 there is usually a missing or unbuilt book rather than a crashed service.
 
 Use the command ``docker compose logs --tail 100 <service>`` to look at the last 200 lines of the log for the name of the service.  If you want to actively follow the log live, you can run ``docker compose logs --tail 100 --follow <service>`` if you want to see all of the log messages for all of the servers you can omit the service name.  The logs are your friend.  They will contain error messages and lots of debugging output that you can match against the code to help you figure out what is wrong.  "Use the source luke"
 
@@ -39,7 +41,7 @@ I'm not getting a ``502 gateway error``, but something about a web page is not w
 1. Check the logs, see above.
 2. Check the Javascript Console / Developer tools in your browser.  If you don't know how to get to the Javascript console for your browser just google it or check your browser documentation.  Again, use the source, the messages in the javascript console will often pinpoint the location of the problem.
 
-When I try to go to ``http://localhost`` I get a mostly blank page with a link to something like: ``192.168.65.1.2023-10-15.23-05-13.fd119be0-551e-4ad2-ad70-b010d955fc6a``  This is a sign that something in the runestone service has crashed.  If you click on it you will just get a blank page.   Check the logs as described above.  Or look for a file that has the same name as the line you see in the browser window in your ``$BOOK_PATH/tickets`` folder.  The file will contain a stack trace that will help you figure out what went wrong.  It may say that it is a binary file and ask you if you really want to view it.  You do.  Note that it may take a few minutes for the file to appear in the ``tickets`` folder as there is a process running that checks the folder inside the runestone container at ``/usr/local/lib/python3.10/site-packages/rsptx/web2py_server/applications/runestone/errors`` and copies any files it finds there to the ``$BOOK_PATH/tickets`` folder every 5 minutes.  You can change that time value by editing the ``tickets2db.py`` file.
+When I try to go to ``http://localhost`` I get redirected somewhere I did not expect, such as the Runestone landing page.  Any URL that no service claims is handled by the admin server's front door, which sends a signed-in reader to their current course and everyone else to ``settings.landing_page_url``.  So an unexpected redirect to the landing page usually means either that you are not logged in, or that the URL is simply wrong.  Check the ``admin`` log as described above.
 
 
 I'm having problems installing/configuring postgresql.  There is **extensive** documentation and help available to install postgresql on almost every operating system.  I'm not going to try to duplicate any of that in this document.  A simple google search will almost certainly lead you to high quality documenation and tutorial help in setting up postgresql.
@@ -47,7 +49,7 @@ I'm having problems installing/configuring postgresql.  There is **extensive** d
 Interactive Testing with ipython
 --------------------------------
 
-Using ``ipython`` it is easy to test a lot of the functionality of the runestone server.  You can start an ipython shell by running ``poetry run ipython`` from the root of the rs repository.  You can then import the runestone modules and test them interactively.  For example:  
+Using ``ipython`` it is easy to test a lot of the functionality of the runestone server.  You can start an ipython shell by running ``uv run ipython`` from the root of the rs repository.  You can then import the runestone modules and test them interactively.  For example:  
 
 .. code-block:: python
 

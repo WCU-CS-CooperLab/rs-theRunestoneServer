@@ -1,7 +1,8 @@
 import datetime
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from sqlalchemy import select, and_, or_
-from zoneinfo import ZoneInfo
+
+from rsptx.response_helpers.core import canonical_utcnow
 
 from ..models import (
     Assignment,
@@ -47,7 +48,6 @@ async def is_assigned(
     course_id: int,
     assignment_id: Optional[int] = None,
     accommodation: Optional[DeadlineExceptionValidator] = None,
-    timezone: Optional[str] = "UTC",
 ) -> schemas.ScoringSpecification:
     """
     Check if a question is part of an assignment.
@@ -78,8 +78,7 @@ async def is_assigned(
     visible_exception = False
     if accommodation and accommodation.visible:
         visible_exception = True
-    tz = ZoneInfo(timezone)
-    course_tz_now = datetime.datetime.now(tz)
+    now = canonical_utcnow()
     async with async_session() as session:
         res = await session.execute(query)
         for row in res:
@@ -97,7 +96,7 @@ async def is_assigned(
             )
             if accommodation and accommodation.duedate:
                 row.Assignment.duedate += datetime.timedelta(days=accommodation.duedate)
-            if course_tz_now <= row.Assignment.duedate.replace(tzinfo=tz):
+            if now <= row.Assignment.duedate:
                 if is_assignment_visible_to_students(row.Assignment):
                     scoringSpec.assigned = True
                     return scoringSpec
@@ -116,7 +115,6 @@ async def fetch_reading_assignment_spec(
     chapter: str,
     subchapter: str,
     course_id: int,
-    timezone: Optional[str] = "UTC",
 ) -> Optional[int]:
     """
     Check if a reading assignment is assigned for a given chapter and subchapter.
@@ -126,11 +124,6 @@ async def fetch_reading_assignment_spec(
     :param course_id: int, the id of the course
     :return: The number of required activities or None if not found
     """
-    tz = ZoneInfo(timezone)
-    course_tz_now = datetime.datetime.now(tz)
-    course_tz_now = course_tz_now.replace(tzinfo=None)
-    from rsptx.response_helpers.core import canonical_utcnow
-
     now = canonical_utcnow()
     # Visibility clause that respects visible_on and hidden_on scheduling
     vclause = or_(
@@ -175,7 +168,7 @@ async def fetch_reading_assignment_spec(
                 Question.subchapter == subchapter,
                 vclause,
                 or_(
-                    Assignment.duedate > course_tz_now,
+                    Assignment.duedate > now,
                     Assignment.enforce_due == False,  # noqa: E712
                 ),
             )
@@ -186,18 +179,20 @@ async def fetch_reading_assignment_spec(
         return res.first()
 
 
-async def fetch_assignment_scores(
+async def fetch_assignment_scores_with_points(
     assignment_id: int, course_name: str, username: str
-) -> List[QuestionGradeValidator]:
+) -> List[Tuple[QuestionGradeValidator, Optional[float]]]:
     """
-    Fetch all scores for a given assignment.
+    Fetch a student's question scores for an assignment, each paired with the
+    points the question is worth *in this assignment*.
 
-    :param assignment_id: int, the id of the assignment
-    :param course_id: int, the id of the course
-    :param username: str, the username of the student
-    :return: List[ScoringSpecification], a list of ScoringSpecification objects
+    ``question_grades`` has no assignment column: a question used in two
+    assignments shares one row, so a score earned where the question is worth
+    more can sit above what it is worth here. The points let the caller cap it.
+
+    :return: a list of ``(QuestionGradeValidator, points)`` tuples
     """
-    query = select(QuestionGrade).where(
+    query = select(QuestionGrade, AssignmentQuestion.points).where(
         and_(
             (QuestionGrade.sid == username),
             (QuestionGrade.div_id == Question.name),
@@ -209,5 +204,7 @@ async def fetch_assignment_scores(
 
     async with async_session() as session:
         res = await session.execute(query)
-        rslogger.debug(f"{res=}")
-        return [QuestionGradeValidator.from_orm(q) for q in res.scalars()]
+        return [
+            (QuestionGradeValidator.from_orm(grade), points)
+            for grade, points in res.all()
+        ]

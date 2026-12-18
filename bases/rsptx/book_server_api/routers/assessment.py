@@ -17,6 +17,7 @@
 # ----------------
 import datetime
 import random
+import re
 from typing import Optional, Dict, Any
 
 # Third-party imports
@@ -26,13 +27,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 import boto3
 import botocore
+import botocore.config
 
 # Local application imports
 # -------------------------
+from rsptx.grading_helpers.comments import display_comment
 from rsptx.logging import rslogger
 from rsptx.configuration import settings
 from rsptx.db.crud import (
-    EVENT2TABLE,
     count_matching_questions,
     count_useinfo_for,
     did_start_timed,
@@ -54,14 +56,11 @@ from rsptx.db.crud import (
     fetch_user,
     fetch_user_experiment,
     fetch_viewed_questions,
-    is_server_feedback,
     update_selected_question,
 )
 from rsptx.response_helpers.core import make_json_response, canonical_utcnow
-from rsptx.db.models import runestone_component_dict
 from rsptx.validation.schemas import AssessmentRequest, SelectQRequest
 from rsptx.auth.session import is_instructor, auth_manager
-
 
 # Routing
 # =======
@@ -95,12 +94,16 @@ async def get_assessment_results(
                 status=status.HTTP_401_UNAUTHORIZED, detail="not an instructor"
             )
     request_data.sid = sid
+    # Always the caller's own course: ``is_instructor`` only vouches for the
+    # session course, so honoring the client's course would let an instructor
+    # of any course read answers and grades from every other course.
+    request_data.course = user.course_name
 
     row = await fetch_last_answer_table_entry(request_data)
     # mypy complains that ``row.id`` doesn't exist (true, but the return type wasn't exact and this does exist).
     if not row or row.id is None:  # type: ignore
         return make_json_response(detail="no data")
-    ret = row.dict()
+    ret = row.model_dump()
     rslogger.debug(f"row is {ret}")
     if "timestamp" in ret:
         ret["timestamp"] = (
@@ -108,18 +111,13 @@ async def get_assessment_results(
         )
         rslogger.debug(f"timestamp is {ret['timestamp']}")
 
-    # Do server-side grading if needed, which restores the answer and feedback.
-    if feedback := await is_server_feedback(request_data.div_id, request_data.course):
-        rcd = runestone_component_dict[EVENT2TABLE[request_data.event]]
-        # The grader should also be defined if there's feedback.
-        assert rcd.grader
-        # Use the grader to add server-side feedback to the returned dict.
-        ret.update(await rcd.grader(row, feedback))
-
     # get grade and instructor feedback if Any
     grades = await fetch_question_grade(sid, request_data.course, request_data.div_id)
     if grades:
-        ret["comment"] = grades.comment
+        # The graders' own bookkeeping words ("autograded" and the hand-graded
+        # marker) are not feedback and used to be shown to the student next to
+        # their score.
+        ret["comment"] = display_comment(grades.comment)
         ret["score"] = grades.score
     rslogger.debug(f"Returning {ret}")
     return make_json_response(detail=ret)
@@ -164,12 +162,14 @@ async def get_history(
     # so verify that the actual user is an instructor.
     if sid:
         if user.username != sid:
+            # Requesting another user's history requires instructor rights.
             if await is_instructor(request):
                 course_id = user.course_id
             else:
                 raise HTTPException(401)
         else:
-            raise HTTPException(401)
+            # Explicitly requesting one's own history is fine.
+            course_id = user.course_id
     # In this case, the request is simply from a student, so we will use
     # their logged in username
     else:
@@ -214,11 +214,16 @@ async def get_latest_code(request: Request, acid: str, user=Depends(auth_manager
 
 # Used by :ref:`compareAnswers`
 @router.get("/getaggregateresults")
-async def getaggregateresults(request: Request, div_id: str, course_name: str):
+async def getaggregateresults(
+    request: Request, div_id: str, course_name: Optional[str] = None
+):
     """
     Provide the data for a summary of the answers for a multiple choice question.
     What percent of students chose each answer.  This is used when the compare me
     button is pressed by the student.
+
+    ``course_name`` is accepted for older clients but ignored: results always
+    come from the logged-in user's own course.
     """
     question = div_id
 
@@ -228,6 +233,7 @@ async def getaggregateresults(request: Request, div_id: str, course_name: str):
             detail=dict(answerDict={}, misc={}, emess="You must be logged in"),
         )
 
+    course_name = request.state.user.course_name
     # Since open base courses may have many years of data we limit the
     # results there to the last 90 days.
     course = await fetch_course(course_name)
@@ -264,13 +270,15 @@ async def getaggregateresults(request: Request, div_id: str, course_name: str):
                     count += rdata[answer] / 100.0 * tot
                 pct = round(count / tot * 100.0)
 
-                if answer != "undefined" and answer != "":
+                # mchoice answers are choice indices ("1" or "1,3,5"); anything
+                # else in useinfo was not written by the component, and these
+                # keys are shown to every student who clicks "Compare me"
+                if re.fullmatch(r"[0-9,]+", answer):
                     rdata[answer] = pct
             except Exception as e:
                 rslogger.error(f"Bad data for {question} data is {key} -- {e}")
 
     miscdata["correct"] = correct
-    miscdata["course"] = course
 
     returnDict = dict(answerDict=rdata, misc=miscdata)
 
@@ -626,8 +634,11 @@ async def has_attachment(
     if sid is not None:
         sid = sid.strip()
     if request.state.user:
-        if sid is None:
+        if not sid:
             sid = request.state.user.username
+        elif sid != request.state.user.username and not await is_instructor(request):
+            # Only an instructor (the grader) may look up another student's file.
+            raise HTTPException(401)
         course_name = request.state.user.course_name
     else:
         return make_json_response(detail={"hasAttachment": False})
@@ -636,7 +647,7 @@ async def has_attachment(
     return make_json_response(detail={"hasAttachment": has_attachment})
 
 
-async def check_attachment(sid: str, div_id: str, course: str) -> str:
+async def check_attachment(sid: str, div_id: str, course: str) -> Optional[str]:
     """
     Check if a specific div has an attachment.
     """
@@ -650,7 +661,8 @@ async def check_attachment(sid: str, div_id: str, course: str) -> str:
         aws_secret_access_key=settings.spaces_secret,
     )
 
-    prepath = f"{course}/{div_id}/{sid}"
+    # Trailing slash so sid "bob" doesn't also match "bobby"'s uploads
+    prepath = f"{course}/{div_id}/{sid}/"
     rslogger.debug(f"checking path {prepath}")
     response = client.list_objects(Bucket=settings.bucket, Prefix=prepath)
     rslogger.debug(f"response = {response}")

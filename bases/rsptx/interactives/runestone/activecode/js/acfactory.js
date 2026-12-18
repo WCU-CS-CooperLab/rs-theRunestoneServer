@@ -1,11 +1,10 @@
-import { ActiveCode, isInViewport } from "./activecode.js";
+import { ActiveCode } from "./activecode.js";
 import JSActiveCode from "./activecode_js.js";
 import HTMLActiveCode from "./activecode_html.js";
 import SQLActiveCode from "./activecode_sql.js";
 import LiveCode from "./livecode.js";
 import GodotActiveCode from "./activecode_gdscript";
 import PyretActiveCode from "./activecode_pyret";
-
 
 import {
     TimedActiveCode,
@@ -16,7 +15,6 @@ import {
     TimedGodotActiveCode,
     TimedPyretActiveCode,
 } from "./timed_activecode";
-import "../../common/js/jquery.highlight.js";
 
 export default class ACFactory {
     constructor() {
@@ -72,9 +70,15 @@ export default class ACFactory {
             } else if (lang === "pyret") {
                 return new PyretActiveCode(opts);
             } else if (
-                ["java", "cpp", "c", "python3", "python2", "octave", "kotlin"].indexOf(
-                    lang
-                ) > -1
+                [
+                    "java",
+                    "cpp",
+                    "c",
+                    "python3",
+                    "python2",
+                    "octave",
+                    "kotlin",
+                ].indexOf(lang) > -1
             ) {
                 return new LiveCode(opts);
             } else {
@@ -104,9 +108,6 @@ export default class ACFactory {
         var savediv = newac.divid;
         newac.divid = savediv;
         newac.editor.setSize(500, 300);
-        setTimeout(function () {
-            newac.editor.refresh();
-        }, 500);
     }
     static createActiveCodeFromOpts(opts) {
         return ACFactory.createActiveCode(opts.orig, opts.lang, opts);
@@ -154,11 +155,12 @@ export default class ACFactory {
         var html = `<div class="ptx-runestone-container">
             <div id="ac_modal_${divid}" class="scratch-ac-modal">
                 <div class="ac-modal-content">
-                  <div class="ac-modal-header">
+                  <header class="ac-modal-header">
                     <button type="button" class="close first-focusable" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
-                    <h4 class="ac-modal-title">Scratch ActiveCode (${languageNames[lang.toLowerCase()] || lang
-            })</h4>
-                  </div>
+                    <h2 class="ac-modal-title">Scratch ActiveCode (${
+                        languageNames[lang.toLowerCase()] || lang
+                    })</h2>
+                  </header>
                   <div class="ac-modal-body">
                   <div data-component="activecode" id=${divid}>
                   <div id=${divid}_question class="ac_question"><p>Use this area for writing code or taking notes.</p></div>
@@ -172,27 +174,6 @@ export default class ACFactory {
         var el = document.createElement("div");
         el.innerHTML = html;
         document.body.appendChild(el);
-        let observable = document.getElementById("ac_modal_" + divid);
-        // when the modal becomes visible we want to refresh the CodeMirror editor to ensure
-        // that it is properly displayed.
-        const observer = new MutationObserver((mutations) => {
-            mutations.forEach((mutation) => {
-                if (mutation.attributeName === 'style' || mutation.attributeName === 'class') {
-                    if (isInViewport(observable)) {
-                        observable.querySelectorAll(".CodeMirror").forEach(function (e) {
-                            e.CodeMirror.refresh();
-                        });
-                    }
-                }
-            });
-        });
-
-        // Start observing the element for style changes
-        observer.observe(observable, {
-            attributes: true,
-            attributeFilter: ['style', 'class']
-        });
-
         //todo intercept the close event and return focus to the pencil icon
         let closeBtn = document.querySelector(".ac-modal-header button.close");
         closeBtn.addEventListener("click", function () {
@@ -209,9 +190,13 @@ export default class ACFactory {
         var divid = "ac_modal_" + eBookConfig.scratchDiv;
         var realDiv = document.getElementById(divid);
         realDiv.classList.remove("ac_section");
-        realDiv.style.display = (realDiv.style.display === "none" || realDiv.style.display === "") ? "block" : "none";
+        realDiv.style.display =
+            realDiv.style.display === "none" || realDiv.style.display === ""
+                ? "block"
+                : "none";
 
-        const selectors = '.first-focusable, button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+        const selectors =
+            '.first-focusable, button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
         let firstFocusableElement = realDiv.querySelector(selectors);
         let focusableElements = realDiv.querySelectorAll(selectors);
         let lastFocusableElement =
@@ -244,8 +229,6 @@ export default class ACFactory {
             }
         });
 
-
-
         if (firstFocusableElement) {
             console.log(`focus on ${firstFocusableElement}`);
             firstFocusableElement.focus();
@@ -259,18 +242,26 @@ export default class ACFactory {
 
 document.addEventListener("runestone:login-complete", function () {
     ACFactory.createScratchActivecode();
-    document.querySelectorAll("[data-component='activecode']").forEach(function (element) {
-        if (element.closest("[data-component='timedAssessment']") === null) {
-            try {
-                let textArea = element.querySelector("textarea");
-                window.componentMap[element.id] = ACFactory.createActiveCode(element, textArea ? textArea.dataset.lang : null);
-            } catch (err) {
-                console.error(`Error rendering Activecode Problem ${element.id}
+    document
+        .querySelectorAll("[data-component='activecode']")
+        .forEach(function (element) {
+            if (
+                element.closest("[data-component='timedAssessment']") === null
+            ) {
+                try {
+                    let textArea = element.querySelector("textarea");
+                    window.componentMap[element.id] =
+                        ACFactory.createActiveCode(
+                            element,
+                            textArea ? textArea.dataset.lang : null,
+                        );
+                } catch (err) {
+                    console.error(`Error rendering Activecode Problem ${element.id}
                 Details: ${err}`);
-                console.error(err.stack);
+                    console.error(err.stack);
+                }
             }
-        }
-    });
+        });
     if (loggedout) {
         for (let k in window.componentMap) {
             if (window.componentMap[k].disableSaveLoad) {

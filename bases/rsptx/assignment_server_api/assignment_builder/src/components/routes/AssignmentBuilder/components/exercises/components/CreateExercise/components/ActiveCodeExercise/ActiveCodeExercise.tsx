@@ -5,7 +5,10 @@ import { useFetchDatafilesQuery } from "@/store/datafile/datafile.logic.api";
 import { ExistingDataFile, SelectedDataFile } from "@/types/datafile";
 import { CreateExerciseFormType } from "@/types/exercises";
 import { createExerciseId } from "@/utils/exercise";
-import { generateActiveCodePreview } from "@/utils/preview/activeCode";
+import {
+  generateActiveCodePreview,
+  pickActiveCodeAdvancedOptions
+} from "@/utils/preview/activeCode";
 
 import { ACTIVE_CODE_STEP_VALIDATORS } from "../../config/stepConfigs";
 import { useBaseExercise } from "../../hooks/useBaseExercise";
@@ -27,12 +30,12 @@ import { SuffixCodeEditor } from "./components/SuffixCodeEditor";
 // Define the steps for ActiveCode exercise
 const ACTIVE_CODE_STEPS = [
   { label: "Language" },
-  { label: "Data Files" },
+  { label: "Data files" },
   { label: "Instructions" },
-  { label: "Hidden Prefix" },
-  { label: "Starter Code" },
-  { label: "Hidden Suffix" },
-  { label: "Standard Input" },
+  { label: "Hidden prefix" },
+  { label: "Starter code" },
+  { label: "Hidden suffix" },
+  { label: "Standard input" },
   { label: "Settings" },
   { label: "Preview" }
 ];
@@ -81,6 +84,7 @@ export const ActiveCodeExercise: FC<ExerciseComponentProps> = ({
       const selectedDatafilesInfo = selectedFileAcids
         .map((acid) => {
           const existingFile = allDatafiles.find((df: ExistingDataFile) => df.acid === acid);
+
           return {
             acid,
             filename: existingFile?.filename
@@ -103,7 +107,8 @@ export const ActiveCodeExercise: FC<ExerciseComponentProps> = ({
           parsonsexample: data.parsonsexample,
           parsonsPersonalized: data.parsonsPersonalized,
           enableCodelens: data.enableCodelens
-        }
+        },
+        pickActiveCodeAdvancedOptions(data)
       );
     },
     [allDatafiles]
@@ -113,6 +118,7 @@ export const ActiveCodeExercise: FC<ExerciseComponentProps> = ({
     formData,
     activeStep,
     isSaving,
+    isDirty,
     updateFormData,
     handleSettingsChange,
     isCurrentStepValid,
@@ -135,8 +141,7 @@ export const ActiveCodeExercise: FC<ExerciseComponentProps> = ({
     onSave: onSave as (data: Partial<CreateExerciseFormType>) => Promise<void>,
     onCancel,
     resetForm,
-    onFormReset,
-    isEdit
+    onFormReset
   });
 
   const handleLanguageChange = (language: string) => {
@@ -241,6 +246,7 @@ export const ActiveCodeExercise: FC<ExerciseComponentProps> = ({
             parsonsexample={formData.parsonsexample}
             parsonsPersonalized={formData.parsonsPersonalized}
             enableCodelens={formData.enableCodelens}
+            advanced={pickActiveCodeAdvancedOptions(formData)}
           />
         );
 
@@ -251,13 +257,14 @@ export const ActiveCodeExercise: FC<ExerciseComponentProps> = ({
 
   return (
     <ExerciseLayout
-      title="Active Code Exercise"
+      title="active code exercise"
       exerciseType="activecode"
       isEdit={isEdit}
       steps={ACTIVE_CODE_STEPS}
       activeStep={activeStep}
       isCurrentStepValid={isCurrentStepValid}
       isSaving={isSaving}
+      isDirty={isDirty}
       stepsValidity={stepsValidity}
       onCancel={onCancel}
       onBack={goToPrevStep}

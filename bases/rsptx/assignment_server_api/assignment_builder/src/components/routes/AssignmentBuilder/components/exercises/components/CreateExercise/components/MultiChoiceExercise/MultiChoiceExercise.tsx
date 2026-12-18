@@ -37,6 +37,7 @@ const getDefaultFormData = (): Partial<CreateExerciseFormType> => ({
   question_type: "mchoice",
   statement: "",
   forceCheckboxes: false,
+  random: false,
   optionList: [
     {
       id: `option-${crypto.randomUUID()}`,
@@ -59,7 +60,8 @@ const generateExerciseHtmlSrc = (data: Partial<CreateExerciseFormType>): string 
     data.statement || "",
     (data.optionList || []) as OptionWithId[],
     data.name || "",
-    data.forceCheckboxes
+    data.forceCheckboxes,
+    data.random
   );
 };
 
@@ -75,6 +77,7 @@ export const MultiChoiceExercise: FC<BaseExerciseProps> = ({
     formData,
     activeStep,
     isSaving,
+    isDirty,
     updateFormData,
     handleSettingsChange,
     handleQuestionChange,
@@ -98,8 +101,7 @@ export const MultiChoiceExercise: FC<BaseExerciseProps> = ({
     onSave: onSave as (data: Partial<CreateExerciseFormType>) => Promise<void>,
     onCancel,
     resetForm,
-    onFormReset,
-    isEdit
+    onFormReset
   });
 
   // Use our centralized navigation and validation hook
@@ -158,6 +160,7 @@ export const MultiChoiceExercise: FC<BaseExerciseProps> = ({
             options={(formData.optionList || []) as OptionWithId[]}
             questionName={formData.name || ""}
             forceCheckboxes={formData.forceCheckboxes}
+            random={formData.random}
           />
         );
       default:
@@ -167,13 +170,14 @@ export const MultiChoiceExercise: FC<BaseExerciseProps> = ({
 
   return (
     <ExerciseLayout
-      title="Multiple Choice Exercise"
+      title="multiple choice exercise"
       exerciseType="mchoice"
       isEdit={isEdit}
       steps={MULTI_CHOICE_STEPS}
       activeStep={activeStep}
       isCurrentStepValid={isCurrentStepValid}
       isSaving={isSaving}
+      isDirty={isDirty}
       stepsValidity={stepsValidity}
       onCancel={onCancel}
       onBack={goToPrevStep}

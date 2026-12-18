@@ -1,0 +1,1134 @@
+/* ============================================================
+   admin.css — Shared styles for the admin server pages
+   (templates/admin/instructor and friends).
+
+   Loaded by admin/_admin_base.html.  The first sections define
+   the common look (page container, header, course info banner,
+   buttons, alerts, panels, forms).  Page-specific rules are at
+   the bottom, scoped by a page wrapper class so they cannot
+   leak between pages.
+   ============================================================ */
+
+/* ---------- Page container ---------- */
+.admin-page {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 20px;
+}
+
+.admin-page--medium {
+    max-width: 900px;
+}
+
+.admin-page--narrow {
+    max-width: 800px;
+}
+
+/* ---------- Page header ---------- */
+.page-header {
+    text-align: center;
+    margin-bottom: 30px;
+    padding: 20px 0;
+    border-bottom: 2px solid var(--rs-color-border-subtle);
+}
+
+.page-header h1 {
+    color: var(--rs-color-text-strong);
+    margin: 0;
+    font-size: 2.5em;
+    font-weight: 300;
+}
+
+.page-header p {
+    color: var(--rs-color-text-muted);
+    margin: 10px 0 0 0;
+}
+
+/* ---------- Course info banner ---------- */
+.course-info {
+    background: var(--rs-color-primary-background);
+    padding: 15px;
+    border-radius: 6px;
+    margin-bottom: 20px;
+    border-left: 4px solid var(--rs-color-primary);
+}
+
+/* An h2 right under the page h1 on pages whose heading levels have been
+   fixed; an h3 on the rest.  The size keeps both alike. */
+.course-info h2,
+.course-info h3 {
+    margin: 0 0 5px 0;
+    color: var(--rs-color-text-strong);
+    font-size: 1.75rem;
+    /* Course names have no spaces to break at; at 320px wide the name
+       pushed the page out sideways. */
+    overflow-wrap: anywhere;
+}
+
+.course-info p {
+    margin: 0;
+    color: var(--rs-color-text-muted);
+}
+
+.course-info-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
+.course-link a {
+    color: var(--rs-color-primary-hover);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.course-link a:hover {
+    text-decoration: underline;
+}
+
+/* ---------- Back link ---------- */
+.back-link {
+    display: inline-block;
+    margin-bottom: 20px;
+    color: var(--rs-color-primary);
+    text-decoration: none;
+    font-size: 16px;
+    font-weight: 600;
+    transition: color 0.3s ease;
+}
+
+.back-link:hover {
+    color: var(--rs-color-primary-hover);
+    text-decoration: underline;
+}
+
+.back-link::before {
+    content: "← ";
+    margin-right: 5px;
+}
+
+/* ---------- Buttons ---------- */
+.btn {
+    padding: 10px 20px;
+    border: none;
+    border-radius: 4px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-block;
+    transition: all 0.3s ease;
+}
+
+/* No opacity here: fading a white label over the blue fill dropped it to
+   2.97:1.  Each variant darkens its own background on hover instead. */
+.btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+}
+
+/* #ccc left the inherited white label at 1.61:1.  The color is set
+   explicitly because a bare `.btn` (no -primary/-danger variant) keeps
+   rs-core's dark #212529, which would only be 3.35:1 on this fill. */
+.btn:disabled {
+    background: var(--rs-color-text-faint);
+    color: var(--rs-color-white);
+    cursor: not-allowed;
+    transform: none;
+}
+
+.btn-primary {
+    background: var(--rs-color-primary);
+    color: white;
+}
+
+.btn-primary:hover:not(:disabled) {
+    background: var(--rs-color-primary-hover);
+    color: white;
+    opacity: 1;
+}
+
+.btn-danger {
+    background: var(--rs-color-danger);
+    color: white;
+}
+
+.btn-success {
+    background: var(--rs-color-success);
+    color: white;
+}
+
+/* Large destructive-action button (reset exam, delete course) */
+.danger-btn {
+    background: linear-gradient(135deg, var(--rs-color-danger), var(--rs-color-danger-hover));
+    color: white;
+    border: none;
+    padding: 15px 30px;
+    border-radius: 6px;
+    font-size: 18px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    box-shadow: 0 2px 4px rgba(220, 53, 69, 0.2);
+    min-width: 200px;
+}
+
+.danger-btn:hover:not(:disabled) {
+    background: linear-gradient(135deg, var(--rs-color-danger-hover), var(--rs-color-danger-dark));
+    transform: translateY(-1px);
+    box-shadow: 0 4px 8px rgba(220, 53, 69, 0.3);
+}
+
+.danger-btn:disabled {
+    background: var(--rs-color-secondary);
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+}
+
+/* Busy rather than disabled, so it keeps keyboard focus
+   (assessment_reset.js). */
+.danger-btn[aria-disabled="true"],
+.danger-btn[aria-disabled="true"]:hover {
+    background: var(--rs-color-secondary);
+    cursor: progress;
+    transform: none;
+    box-shadow: none;
+}
+
+/* ---------- Alerts ---------- */
+.alert {
+    padding: 12px 15px;
+    border-radius: 4px;
+    margin-bottom: 20px;
+}
+
+.alert-success {
+    background: var(--rs-color-success-background);
+    border: 1px solid var(--rs-color-success-border);
+    color: var(--rs-color-success-text);
+}
+
+.alert-error,
+.alert-danger {
+    background: var(--rs-color-danger-background);
+    border: 1px solid var(--rs-color-danger-border);
+    color: var(--rs-color-danger-text);
+}
+
+.alert-warning {
+    background: var(--rs-color-warning-background);
+    border: 1px solid var(--rs-color-note-yellow);
+    color: var(--rs-color-warning-text);
+}
+
+.alert-info {
+    background: #e7f3ff;
+    border: 1px solid var(--rs-color-primary);
+    color: #1e4d72;
+}
+
+.alert h5 {
+    margin-top: 0;
+    margin-bottom: 10px;
+}
+
+.alert ul,
+.alert ol {
+    margin-bottom: 0;
+    padding-left: 20px;
+}
+
+.alert i {
+    margin-right: 8px;
+}
+
+/* Fixed-position container for transient messages */
+.floating-messages {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    z-index: 9999;
+}
+
+/* ---------- Panels (white cards, often side by side) ---------- */
+.panel-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 30px;
+    margin-bottom: 30px;
+}
+
+.panel {
+    background: white;
+    border: 1px solid var(--rs-color-border);
+    border-radius: 8px;
+    padding: 20px;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+/* Panel headings are h3s on most pages and h2s on add_instructor.html and
+   assessment_reset.html, where the panels sit right under the page h1.
+   (lti_config.html's panel h2s have their own, left-aligned rule.) */
+.panel h3,
+.instructor-admin .panel h2,
+.assessment-reset .panel h2 {
+    margin: 0 0 15px 0;
+    color: var(--rs-color-text-strong);
+    font-size: 1.4em;
+    text-align: center;
+    padding-bottom: 10px;
+    border-bottom: 2px solid var(--rs-color-primary);
+}
+
+/* Centered white card holding a page's primary action */
+.action-panel {
+    text-align: center;
+    background: white;
+    border-radius: 8px;
+    padding: 30px;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    border: 1px solid var(--rs-color-border);
+}
+
+.actions {
+    text-align: center;
+    margin-top: 30px;
+}
+
+/* ---------- Forms ---------- */
+.form-select {
+    width: 100%;
+    padding: 10px;
+    /* --rs-color-border is #ddd = 1.36:1; a control's own boundary is what
+       identifies it, which 1.4.11 puts at 3:1. */
+    border: 2px solid var(--rs-color-border-input);
+    border-radius: 6px;
+    font-size: 16px;
+    background-color: white;
+    transition: border-color 0.3s ease;
+}
+
+/* The ring comes from :focus-visible in rs-core.css -- do not add
+   `outline: none` back here. */
+.form-select:focus {
+    border-color: var(--rs-color-primary);
+    box-shadow: 0 0 0 3px rgba(0, 86, 179, 0.35);
+}
+
+.form-select[size] {
+    height: 200px;
+}
+
+.select-container {
+    margin-bottom: 20px;
+}
+
+.select-container label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: 600;
+    color: var(--rs-color-text-subtle);
+}
+
+.settingsbox {
+    margin-bottom: 20px;
+    padding: 15px;
+    background: var(--rs-color-surface-subtle);
+    border: 1px solid var(--rs-color-border-subtle);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.settingsbox label {
+    font-weight: 600;
+    color: var(--rs-color-text-strong);
+    margin-bottom: 5px;
+}
+
+.settingsbox input[type="text"],
+.settingsbox select {
+    padding: 8px 12px;
+    border: 1px solid var(--rs-color-border-input);
+    border-radius: 4px;
+    font-size: 14px;
+    width: 100%;
+    max-width: 300px;
+}
+
+.settingsbox input[type="checkbox"] {
+    margin-right: 8px;
+    transform: scale(1.2);
+}
+
+.checkbox-container {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.checkbox-container label {
+    margin-bottom: 0;
+    cursor: pointer;
+}
+
+.setting-description {
+    color: var(--rs-color-text-muted);
+    font-size: 12px;
+    margin-top: 4px;
+}
+
+.hint-text {
+    margin-top: 15px;
+    color: var(--rs-color-text-muted);
+    font-size: 14px;
+}
+
+/* ---------- Informational boxes ---------- */
+.help-doc {
+    background: var(--rs-color-surface-subtle);
+    border-left: 4px solid var(--rs-color-primary);
+    padding: 12px 18px;
+    border-radius: 6px;
+    margin-top: 12px;
+    margin-bottom: 0;
+    color: var(--rs-color-text-strong);
+}
+
+.help-doc p {
+    margin-bottom: 6px;
+}
+
+.warning-box {
+    background: var(--rs-color-warning-background);
+    border: 1px solid var(--rs-color-note-yellow);
+    border-radius: 6px;
+    padding: 15px;
+    margin: 20px 0;
+    border-left: 4px solid #f39c12;
+}
+
+/* The plain box's title (an h2 on assessment_reset.html) and the danger
+   box's subheadings (course_delete.html). */
+.warning-box h2,
+.warning-box h3 {
+    margin: 0 0 10px 0;
+    color: var(--rs-color-warning-text);
+    font-size: 1.1em;
+}
+
+.warning-box p {
+    margin: 0 0 10px 0;
+    color: var(--rs-color-warning-text);
+    line-height: 1.4;
+}
+
+.warning-box ul {
+    margin: 10px 0;
+    padding-left: 20px;
+    color: var(--rs-color-warning-text);
+}
+
+.warning-box li {
+    margin-bottom: 5px;
+}
+
+/* Red variant for irreversible actions */
+.warning-box--danger {
+    background: var(--rs-color-danger-background);
+    border-color: var(--rs-color-danger-border);
+    border-left-color: var(--rs-color-danger);
+    padding: 20px;
+}
+
+/* The danger box's title is its h2 (it sits right under the page h1). */
+.warning-box--danger h2 {
+    margin: 0 0 15px 0;
+    color: var(--rs-color-danger-text);
+    font-size: 1.4em;
+    font-weight: bold;
+}
+
+.warning-box--danger h3,
+.warning-box--danger p,
+.warning-box--danger ul {
+    color: var(--rs-color-danger-text);
+}
+
+/* ---------- Result / status boxes ---------- */
+.result-box {
+    background: var(--rs-color-success-background);
+    border: 1px solid var(--rs-color-success-border);
+    border-radius: 6px;
+    padding: 20px;
+    margin-bottom: 20px;
+    text-align: center;
+}
+
+.result-box.error {
+    background: var(--rs-color-danger-background);
+    border-color: var(--rs-color-danger-border);
+}
+
+.result-box h3 {
+    margin-top: 0;
+    color: var(--rs-color-success-text);
+}
+
+.result-box.error h3 {
+    color: var(--rs-color-danger-text);
+}
+
+.result-message {
+    font-size: 1.1em;
+    margin: 10px 0;
+}
+
+/* Status-colored table rows (enrollment results) */
+tr.success {
+    background-color: var(--rs-color-success-background);
+}
+
+tr.error {
+    background-color: var(--rs-color-danger-background);
+}
+
+tr.duplicate {
+    background-color: var(--rs-color-warning-background);
+}
+
+/* ============================================================
+   Page-specific sections, scoped by page wrapper class
+   ============================================================ */
+
+/* ---------- Instructor dashboard (menu.html) ---------- */
+.instructor-menu .accordion {
+    margin-bottom: 20px;
+    border: 1px solid var(--rs-color-border);
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+/* The h2 around each toggle button is there for screen-reader heading
+   navigation only.  The button inherits line-height, so undo the heading's
+   1.2 along with its margin. */
+.instructor-menu .accordion-heading {
+    margin: 0;
+    line-height: inherit;
+}
+
+.instructor-menu .accordion-header {
+    background: linear-gradient(135deg, var(--rs-color-primary), var(--rs-color-primary-hover));
+    color: white;
+    padding: 20px;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    border: none;
+    width: 100%;
+    text-align: left;
+    font-size: 18px;
+    font-weight: 600;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.instructor-menu .accordion-header:hover,
+.instructor-menu .accordion-header.active {
+    background: linear-gradient(135deg, var(--rs-color-primary-hover), var(--rs-color-primary-deep));
+}
+
+.instructor-menu .accordion-icon {
+    transition: transform 0.3s ease;
+    font-size: 20px;
+}
+
+.instructor-menu .accordion-header.active .accordion-icon {
+    transform: rotate(90deg);
+}
+
+/* An open section is height: auto, so there is no fixed cap to cut off
+   cards when they stack on a narrow screen (it was max-height: 600px).
+   interpolate-size animates to auto; browsers without it open and close
+   without the animation.  visibility: hidden takes a closed section's links
+   out of the Tab order and away from screen readers; it switches only after
+   the closing animation ends. */
+.instructor-menu .accordion-content {
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    interpolate-size: allow-keywords;
+    transition: height 0.3s ease, visibility 0s linear 0.3s;
+    background: var(--rs-color-surface-subtle);
+}
+
+.instructor-menu .accordion-content.active {
+    height: auto;
+    visibility: visible;
+    transition: height 0.3s ease, visibility 0s;
+}
+
+.instructor-menu .accordion-body {
+    padding: 20px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 15px;
+}
+
+.instructor-menu .menu-item {
+    background: white;
+    border: 1px solid var(--rs-color-border-subtle);
+    border-radius: 6px;
+    padding: 15px;
+    text-decoration: none;
+    color: var(--rs-color-text-strong);
+    transition: all 0.3s ease;
+    display: block;
+}
+
+.instructor-menu .menu-item:hover {
+    background: var(--rs-color-primary-background);
+    border-color: var(--rs-color-primary);
+    text-decoration: none;
+    color: var(--rs-color-text-strong);
+    transform: translateY(-2px);
+    box-shadow: 0 4px 8px rgba(0, 86, 179, 0.2);
+}
+
+.instructor-menu .menu-item h3 {
+    margin: 0 0 8px 0;
+    color: var(--rs-color-primary);
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.instructor-menu .menu-item p {
+    margin: 0;
+    color: var(--rs-color-text-muted);
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+.instructor-menu .toggle-all-btn {
+    /* #20c997 was 2.13:1 behind the white label */
+    background: linear-gradient(135deg, var(--rs-color-success), #158464);
+    color: white;
+    border: none;
+    padding: 12px 24px;
+    border-radius: 6px;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    box-shadow: 0 2px 4px rgba(40, 167, 69, 0.2);
+}
+
+.instructor-menu .toggle-all-btn:hover {
+    background: linear-gradient(135deg, #1a6c2d, #106a50);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 8px rgba(40, 167, 69, 0.3);
+}
+
+/* ---------- Manage instructors/TAs (add_instructor.html) ---------- */
+/* #instructor-list is a .form-control list box like #student-list. */
+.instructor-admin #student-search {
+    margin-bottom: 10px;
+}
+
+.instructor-admin .panel .btn {
+    margin-top: 10px;
+}
+
+/* ---------- Manage students (manage_students.html) ---------- */
+.student-management .student-list {
+    font-family: Verdana, serif;
+    overflow-x: hidden;
+}
+
+.student-management pre {
+    background: var(--rs-color-surface-subtle);
+    padding: 10px;
+    border-radius: 4px;
+    border: 1px solid var(--rs-color-border-subtle);
+}
+
+/* ---------- Students online (students_online.html) ---------- */
+.students-online .online-window-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 20px;
+}
+
+.students-online .online-window-form label {
+    margin-bottom: 0;
+}
+
+.students-online .online-window-form .form-select {
+    width: auto;
+}
+
+.students-online .online-count {
+    font-size: 1.2em;
+}
+
+.students-online .last-active-time {
+    color: var(--rs-color-text-muted);
+}
+
+/* ---------- Delete course (course_delete.html) ---------- */
+.course-delete .page-header h1 {
+    color: var(--rs-color-danger);
+}
+
+.course-delete .confirmation-section {
+    background: white;
+    border-radius: 8px;
+    padding: 30px;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    border: 2px solid var(--rs-color-danger);
+    text-align: center;
+    margin-top: 30px;
+}
+
+/* An h2 since the heading levels were fixed; keeps its old h3 size. */
+.course-delete .confirmation-section h2 {
+    font-size: 1.75rem;
+}
+
+.course-delete .confirmation-input {
+    margin: 20px 0;
+}
+
+.course-delete .confirmation-input label {
+    display: block;
+    margin-bottom: 10px;
+    font-weight: bold;
+    color: var(--rs-color-text-strong);
+}
+
+.course-delete .confirmation-input input {
+    width: 300px;
+    padding: 10px;
+    border: 2px solid var(--rs-color-border-input);
+    border-radius: 4px;
+    font-size: 16px;
+    text-align: center;
+}
+
+/* Ring comes from :focus-visible in rs-core.css. */
+.course-delete .confirmation-input input:focus {
+    border-color: var(--rs-color-danger);
+}
+
+.course-delete .danger-btn {
+    margin-top: 20px;
+    min-width: 250px;
+}
+
+/* ---------- Reset assessment (assessment_reset.html) ---------- */
+.assessment-reset .field-error {
+    margin: 8px 0 0;
+    color: var(--rs-color-danger-text);
+    font-weight: 600;
+}
+
+.assessment-reset .empty-note {
+    margin: 0;
+    color: var(--rs-color-text-subtle);
+}
+
+.assessment-reset .reset-progress,
+.assessment-reset .reset-message {
+    margin: 15px 0 0;
+}
+
+/* ---------- Create course (create_course.html) ---------- */
+.designer-container {
+    background: var(--rs-color-white);
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+    padding: 30px;
+}
+
+.designer-container .designer-header {
+    text-align: center;
+    margin-bottom: 30px;
+}
+
+.designer-container .designer-header h1 {
+    color: var(--rs-color-accent-magenta);
+    font-size: 2.5em;
+    font-weight: 300;
+    margin: 0;
+}
+
+/* The step titles are h2s; weight and line-height undo the heading
+   defaults so they look as they did when they were divs. */
+.designer-container .step-title {
+    color: var(--rs-color-accent-magenta);
+    font-size: 1.3em;
+    font-weight: normal;
+    line-height: inherit;
+    margin-top: 30px;
+    margin-bottom: 10px;
+}
+
+.designer-container .filter-title,
+.designer-container .book-section {
+    color: var(--rs-color-primary);
+    font-size: 1.3em;
+    margin-top: 10px;
+    margin-bottom: 10px;
+}
+
+/* The filter input is inside its label, which is inline-block and so only
+   as wide as "Quick Book Filter".  A block label lets the input be wide
+   enough for its placeholder, and still shrink on a narrow screen. */
+.designer-container .filter-title {
+    display: block;
+}
+
+.designer-container .filter-title .form-control {
+    width: 24em;
+    max-width: 100%;
+}
+
+.designer-container .form-section {
+    margin-bottom: 25px;
+}
+
+/* Steps 3 and 5 are fieldsets whose legend holds the step's h2.  Drop the
+   browser's fieldset box so they line up with the other steps. */
+.designer-container fieldset.form-section {
+    border: 0;
+    padding: 0;
+    margin-left: 0;
+    margin-right: 0;
+    min-width: 0;
+}
+
+.designer-container fieldset.form-section > legend {
+    padding: 0;
+    margin: 0;
+    width: 100%;
+}
+
+.designer-container .domain-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+.designer-container .domain-row label {
+    margin-bottom: 0;
+    white-space: nowrap;
+}
+
+.designer-container .domain-row input {
+    flex: 1;
+    min-width: 200px;
+}
+
+/* ---------- Copy assignments (copy_assignments.html) ---------- */
+.copy-assignments .card {
+    border: 1px solid var(--rs-color-border-subtle);
+    border-radius: 8px;
+    margin-bottom: 20px;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+.copy-assignments .card-header {
+    background: var(--rs-color-surface-subtle);
+    border-bottom: 1px solid var(--rs-color-border-subtle);
+    padding: 15px 20px;
+}
+
+.copy-assignments .card-title {
+    margin: 0;
+    color: var(--rs-color-text-strong);
+    font-size: 18px;
+    font-weight: 600;
+}
+
+/* The Instructions boxes' titles: h3s under the card's h2, at the size they
+   had as h5s. */
+.copy-assignments .alert h3 {
+    margin: 0 0 10px;
+    font-size: 1.25rem;
+}
+
+.copy-assignments .card-body {
+    padding: 20px;
+}
+
+.copy-assignments .form-group {
+    margin-bottom: 20px;
+}
+
+.copy-assignments .form-group label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: 500;
+    color: var(--rs-color-text-strong);
+}
+
+/* Step 2's assignment picker is injected by JS, so the gap that keeps the Copy
+   button off the dropdown belongs on the container rather than on whichever
+   element the script happened to render last. Its label sits outside a
+   .form-group, so it needs the same treatment those labels get. */
+.copy-assignments .assignment-picker {
+    margin-bottom: 20px;
+}
+
+.copy-assignments .assignment-picker label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: 500;
+    color: #333;
+}
+
+/* Busy rather than disabled, so it keeps keyboard focus while a copy runs
+   (copy_assignments.js). */
+.copy-assignments .btn[aria-disabled="true"],
+.copy-assignments .btn[aria-disabled="true"]:hover {
+    background: var(--rs-color-text-faint);
+    border-color: var(--rs-color-text-faint);
+    color: var(--rs-color-white);
+    cursor: progress;
+}
+
+.copy-assignments .copy-progress,
+.copy-assignments .copy-result .alert {
+    margin: 15px 0 0;
+}
+
+/* The source-course picker. Scrolls rather than paginates: it is a shortlist to
+   choose from, and searching is the way through a long one. */
+.copy-assignments .course-results {
+    margin-top: 15px;
+    max-height: 22rem;
+    overflow-y: auto;
+    border: 1px solid #e0e0e0;
+    border-radius: 6px;
+}
+
+/* The radio group, framed by .course-results rather than by itself. */
+.copy-assignments .course-results fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+}
+
+/* One course: a label around its radio, so the whole row picks it.  Relative
+   so its screen-reader-only commas stay inside it rather than widening the
+   page. */
+.copy-assignments .course-row {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    width: 100%;
+    margin: 0;
+    padding: 10px 14px;
+    border-bottom: 1px solid #eee;
+    cursor: pointer;
+}
+
+.copy-assignments .course-row:last-child {
+    border-bottom: none;
+}
+
+.copy-assignments .course-row input[type="radio"] {
+    flex: none;
+    width: 1.1rem;
+    height: 1.1rem;
+    margin: 0.2rem 0 0;
+    cursor: pointer;
+}
+
+.copy-assignments .course-row-body {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    min-width: 0;
+}
+
+.copy-assignments .course-row:hover,
+.copy-assignments .course-row:has(input:focus-visible) {
+    background: #f4f8ff;
+}
+
+.copy-assignments .course-row:has(input:checked) {
+    background: #e8f0fe;
+    box-shadow: inset 3px 0 0 #1a73e8;
+}
+
+/* Course names often have no spaces to break at; without this a long one
+   ran past the row and made the list scroll sideways at 320px.  break-word
+   with a max-width, not `anywhere`: a flex item may shrink to its min-content
+   width, which `anywhere` makes one letter, so "fopp" broke to "fop / p"
+   beside its badges.  This way the badges wrap to the next line first, and a
+   name breaks only when it is wider than the whole row. */
+.copy-assignments .course-row-title {
+    max-width: 100%;
+    font-weight: 600;
+    color: #333;
+    overflow-wrap: break-word;
+}
+
+/* Pushed to its own line so the course name and its badges stay together. */
+.copy-assignments .course-row-meta {
+    flex-basis: 100%;
+    max-width: 100%;
+    font-size: 13px;
+    color: #666;
+    overflow-wrap: break-word;
+}
+
+.copy-assignments .course-badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 10px;
+}
+
+.copy-assignments .badge-primary {
+    background: #1a73e8;
+    color: #fff;
+}
+
+.copy-assignments .badge-secondary {
+    background: #e0e0e0;
+    color: #444;
+}
+
+.copy-assignments .course-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+/* Empty on a single-page list, and an empty flex box with a gap still takes
+   up space; collapse it so nothing shifts. */
+.copy-assignments .course-pagination:empty {
+    display: none;
+}
+
+.copy-assignments .pager-status {
+    font-size: 13px;
+    color: #666;
+}
+
+.copy-assignments .pager-btn {
+    padding: 5px 12px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: #1a73e8;
+    background: #fff;
+    border: 1px solid #d0d7de;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.copy-assignments .pager-btn:hover:not(:disabled),
+.copy-assignments .pager-btn:focus-visible {
+    background: #f4f8ff;
+}
+
+.copy-assignments .pager-btn:disabled {
+    color: var(--rs-color-text-faint); /* #999 was 2.85:1 */
+    border-color: #e6e6e6;
+    cursor: not-allowed;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 768px) {
+    .admin-page {
+        padding: 15px;
+    }
+
+    .panel-grid {
+        grid-template-columns: 1fr;
+        gap: 20px;
+    }
+
+    .course-delete .confirmation-input input {
+        width: 100%;
+        max-width: 300px;
+    }
+}
+
+/* LTI configuration page (admin/instructor/lti_config.html) */
+.lti-config .panel {
+    margin-bottom: 20px;
+}
+
+.lti-config .panel h2 {
+    margin: 0 0 15px 0;
+    color: var(--rs-color-text-strong);
+    font-size: 1.4em;
+    padding-bottom: 10px;
+    border-bottom: 2px solid var(--rs-color-primary);
+}
+
+.lti-config .panel h3 {
+    text-align: left;
+    font-size: 1.15em;
+    border-bottom: none;
+    margin-top: 20px;
+}
+
+.lti-config .lti-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 15px 0;
+}
+
+.lti-config .btn-sm {
+    padding: 4px 10px;
+    font-size: 0.85em;
+}
+
+.lti-config .lti-keys-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 10px;
+}
+
+.lti-config .lti-keys-table th {
+    text-align: left;
+    white-space: nowrap;
+    padding: 8px 12px 8px 0;
+    vertical-align: top;
+    width: 130px;
+}
+
+.lti-config .lti-keys-table td {
+    padding: 8px 0;
+    word-break: break-all;
+}
+
+.lti-config .copy-link {
+    cursor: pointer;
+    margin-left: 6px;
+    text-decoration: none;
+}
+
+/* plain `red` is 4.00:1 on white */
+.out_of_print {
+    color: var(--rs-color-danger);
+}

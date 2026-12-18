@@ -1,13 +1,13 @@
-import { Button } from "primereact/button";
-import { InputNumber } from "primereact/inputnumber";
-import { InputSwitch } from "primereact/inputswitch";
-import { InputTextarea } from "primereact/inputtextarea";
+import { Button, NumberInput, Switch, Textarea, Tooltip } from "@mantine/core";
+import { GraderStudentAnswer } from "@store/grader/grader.logic.api";
 import React, { forwardRef, useImperativeHandle, useRef } from "react";
 
-import { GraderStudentAnswer } from "@store/grader/grader.logic.api";
+import { Icon } from "@/components/ui/Icon";
 
-import { AutoSaveStatus } from "../hooks/useAutoSaveGrade";
 import styles from "../Grader.module.css";
+import { AutoSaveStatus } from "../hooks/useAutoSaveGrade";
+import { studentDisplayName } from "../state/graderSelectors";
+
 import { SaveStatusPill } from "./SaveStatusPill";
 
 interface Props {
@@ -32,6 +32,11 @@ interface Props {
 
   autoAdvance?: boolean;
   onAutoAdvanceChange?: (value: boolean) => void;
+
+  /** Offered beside the save status when the student's last save can be undone. */
+  onUndo?: () => void;
+  /** Whether J and K move between students; the buttons name them only then. */
+  singleKeyShortcuts?: boolean;
 }
 
 export interface GradePanelHandle {
@@ -39,10 +44,7 @@ export interface GradePanelHandle {
   focusComment: () => void;
 }
 
-export const GradePanel = forwardRef<GradePanelHandle, Props>(function GradePanel(
-  props,
-  ref
-) {
+export const GradePanel = forwardRef<GradePanelHandle, Props>(function GradePanel(props, ref) {
   const {
     student,
     maxPoints,
@@ -62,7 +64,9 @@ export const GradePanel = forwardRef<GradePanelHandle, Props>(function GradePane
     onNext,
     onRetry,
     autoAdvance,
-    onAutoAdvanceChange
+    onAutoAdvanceChange,
+    onUndo,
+    singleKeyShortcuts = true
   } = props;
 
   const scoreInputRef = useRef<HTMLInputElement | null>(null);
@@ -74,41 +78,29 @@ export const GradePanel = forwardRef<GradePanelHandle, Props>(function GradePane
   }));
 
   const isDisabled = disabled || !student;
-  const studentName = student
-    ? `${student.first_name || ""} ${student.last_name || ""}`.trim() || student.sid
-    : "No student selected";
+  const studentName = student ? studentDisplayName(student) : "No student selected";
+  const prevLabel = singleKeyShortcuts ? "Previous student (K)" : "Previous student";
+  const nextLabel = singleKeyShortcuts ? "Next student (J)" : "Next student";
 
   return (
     <div className={styles.gradePane} data-tour="grader-grade-panel">
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          minWidth: 0
-        }}
-      >
-        <i className="pi pi-user" style={{ color: "#6366f1" }} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div
-            style={{
-              fontWeight: 700,
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis"
-            }}
-          >
-            {studentName}
-          </div>
-          <div style={{ fontSize: 11, color: "#64748b" }}>
+      <div className={styles.gradePaneHeader}>
+        <Icon name="user" size={18} className={styles.gradePaneAvatar} />
+        <div
+          className={styles.gradePaneIdentity}
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {/* A heading, so heading navigation lands just before the fields. */}
+          <h3 className={styles.gradePaneName}>{studentName}</h3>
+          <div className={styles.gradePaneMeta}>
             {student ? (
               <>
-                <span style={{ fontFamily: "ui-monospace, monospace" }}>
-                  {student.sid}
-                </span>
+                {!student.anonymous && <span className="mono">{student.sid}</span>}
                 <span>
-                  {" "}
-                  · {student.attempts} attempt{student.attempts === 1 ? "" : "s"}
+                  {!student.anonymous && " · "}
+                  {student.attempts} attempt{student.attempts === 1 ? "" : "s"}
                 </span>
                 {positionLabel && <span> · {positionLabel}</span>}
               </>
@@ -118,113 +110,101 @@ export const GradePanel = forwardRef<GradePanelHandle, Props>(function GradePane
           </div>
         </div>
         <SaveStatusPill status={status} onRetry={onRetry} errorMessage={errorMessage} />
+        {onUndo && (
+          <Button
+            leftSection={<Icon name="undo" size={14} />}
+            variant="subtle"
+            size="xs"
+            onClick={onUndo}
+          >
+            Undo save
+          </Button>
+        )}
       </div>
 
       {onAutoAdvanceChange && (
-        <label
+        <Switch
           data-tour="grader-auto-advance"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            fontSize: 12,
-            color: "#475569",
-            cursor: "pointer",
-            userSelect: "none"
-          }}
+          className={styles.autoAdvanceToggle}
           title="When on, jumps to the next ungraded student a moment after saving. You can always undo from the toast."
-        >
-          <InputSwitch
-            checked={!!autoAdvance}
-            onChange={(e) => onAutoAdvanceChange(!!e.value)}
-          />
-          <i className="pi pi-forward" style={{ color: "#6366f1" }} />
-          <span>Auto-advance after save</span>
-        </label>
+          checked={!!autoAdvance}
+          onChange={(e) => onAutoAdvanceChange(e.currentTarget.checked)}
+          size="xs"
+          label={
+            <span className={styles.autoAdvanceLabel}>
+              <Icon name="forward" />
+              <span>Auto-advance after save</span>
+            </span>
+          }
+        />
       )}
 
-      <div
-        style={{
-          display: "flex",
-          gap: 6,
-          paddingTop: 4,
-          borderTop: "1px solid #e2e8f0"
-        }}
-      >
-        <Button
-          icon="pi pi-chevron-left"
-          label="Prev"
-          severity="secondary"
-          outlined
-          onClick={onPrev}
-          disabled={!hasPrev}
-          size="small"
-          style={{ flex: 1 }}
-          aria-label="Previous student (K)"
-          tooltip="Previous student (K)"
-          tooltipOptions={{ position: "bottom" }}
-        />
-        <Button
-          icon="pi pi-chevron-right"
-          iconPos="right"
-          label="Next"
-          severity="secondary"
-          outlined
-          onClick={onNext}
-          disabled={!hasNext}
-          size="small"
-          style={{ flex: 1 }}
-          aria-label="Next student (J)"
-          tooltip="Next student (J)"
-          tooltipOptions={{ position: "bottom" }}
-          data-tour="grader-next"
-        />
+      <div className={styles.gradePaneNav}>
+        <Tooltip label={prevLabel} position="bottom">
+          <Button
+            leftSection={<Icon name="chevron-left" size={14} />}
+            variant="default"
+            onClick={onPrev}
+            disabled={!hasPrev}
+            size="xs"
+            aria-label={prevLabel}
+          >
+            Prev
+          </Button>
+        </Tooltip>
+        <Tooltip label={nextLabel} position="bottom">
+          <Button
+            rightSection={<Icon name="chevron-right" size={14} />}
+            variant="default"
+            onClick={onNext}
+            disabled={!hasNext}
+            size="xs"
+            aria-label={nextLabel}
+            data-tour="grader-next"
+          >
+            Next
+          </Button>
+        </Tooltip>
       </div>
 
       <div>
-        <label style={{ fontWeight: 600, fontSize: 13 }}>
+        <label className={styles.fieldLabel} htmlFor="grader-points-input">
           Points (max {maxPoints})
         </label>
-        <div data-tour="grader-points-input" style={{ display: "flex", gap: 6 }}>
-          <InputNumber
-            inputRef={(el) => {
-              scoreInputRef.current = el ?? null;
-            }}
+        <div data-tour="grader-points-input" className={styles.scoreRow}>
+          <NumberInput
+            id="grader-points-input"
+            ref={scoreInputRef}
             value={score}
-            onValueChange={(e) => onScoreChange(e.value ?? 0)}
+            onChange={(v) => onScoreChange(typeof v === "number" ? v : 0)}
             onBlur={onScoreBlur}
             min={0}
             max={maxPoints}
-            showButtons
-            buttonLayout="horizontal"
+            clampBehavior="strict"
             disabled={isDisabled}
-            style={{ flex: 1 }}
-            inputStyle={{ width: "100%", textAlign: "center" }}
-            decrementButtonClassName="p-button-secondary"
-            incrementButtonClassName="p-button-secondary"
-            decrementButtonIcon="pi pi-minus"
-            incrementButtonIcon="pi pi-plus"
+            classNames={{ input: styles.scoreInput }}
           />
         </div>
       </div>
 
       <div>
-        <label style={{ fontWeight: 600, fontSize: 13 }}>Comment</label>
-        <InputTextarea
-          ref={commentRef as any}
+        <label className={styles.fieldLabel} htmlFor="grader-comment-input">
+          Comment
+        </label>
+        <Textarea
+          id="grader-comment-input"
+          ref={commentRef}
           data-tour="grader-comment-input"
           value={comment}
-          onChange={(e) => onCommentChange(e.target.value)}
+          onChange={(e) => onCommentChange(e.currentTarget.value)}
           onBlur={onCommentBlur}
           rows={4}
-          autoResize
           disabled={isDisabled}
           placeholder={
             isDisabled
               ? "No submissions to comment on yet"
               : "Leave feedback the student will see on their results page"
           }
-          style={{ width: "100%" }}
         />
       </div>
     </div>

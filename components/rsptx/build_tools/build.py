@@ -7,10 +7,10 @@
 # Imports
 # -------
 import locale
+from pathlib import Path
 import os
 import subprocess
 import sys
-from shutil import copyfile
 import yaml
 import toml
 import pdb  # noqa
@@ -95,13 +95,20 @@ def cli(config, verbose, all, core, service, clean, skip_pre, skip_tests):
     if clean:
         clean_all()
 
-    if not service and not all:
+    if core:
+        click.echo("Building core services")
+    if not service and not all and not core:
         click.echo("No services specified, building core services")
         core = True
 
     with open("pyproject.toml") as f:
         config.pyproject = toml.load(f)
-        config.version = config.pyproject["tool"]["poetry"]["version"]
+        # The root was migrated from poetry ([tool.poetry]) to PEP 621
+        # ([project]); fall back to the old location for safety.
+        config.version = (
+            config.pyproject.get("project", {}).get("version")
+            or config.pyproject["tool"]["poetry"]["version"]
+        )
 
     res = subprocess.run("docker info", shell=True, capture_output=True)
     if res.returncode != 0:
@@ -145,6 +152,7 @@ def cli(config, verbose, all, core, service, clean, skip_pre, skip_tests):
             "pgbouncer",
             "interactives",
             "db",
+            "nginx",
         ]
         if not os.path.exists(
             "bases/rsptx/interactives/runestone/dist/webpack_static_imports.json"
@@ -247,7 +255,6 @@ def env(config):
         "RUNESTONE_HOST",
         "SERVER_CONFIG",
         "BOOK_PATH",
-        "WEB2PY_CONFIG",
         "JWT_SECRET",
         "WEB2PY_PRIVATE_KEY",
         "COMPOSE_PROFILES",
@@ -326,15 +333,6 @@ def env(config):
         )
         finish = False
 
-    if not os.path.isfile(
-        "bases/rsptx/web2py_server/applications/runestone/models/1.py"
-    ):
-        console.print("Copying 1.py.prototype to 1.py")
-        copyfile(
-            "bases/rsptx/web2py_server/applications/runestone/models/1.py.prototype",
-            "bases/rsptx/web2py_server/applications/runestone/models/1.py",
-        )
-
     if finish:
         console.print(
             "Your environment is not set up correctly.  Please define the environment variables listed above.",
@@ -391,14 +389,24 @@ def wheel(config):
     with Live(generate_wheel_table(status), refresh_per_second=4) as lt:
         status = {}
         for proj in config.ym["services"].keys():
-            if (
-                "build" not in config.ym["services"][proj]
-                or config.ym["services"][proj]["build"]["context"] == "./"
-            ):
+            if "build" not in config.ym["services"][proj]:
                 status[proj] = "[blue]Skipped[/blue]"
                 lt.update(generate_wheel_table(status))
                 continue
-            projdir = config.ym["services"][proj]["build"]["context"]
+            # The wheel is built from the project directory (where its
+            # pyproject.toml lives), which is not always the Docker build
+            # context. When an explicit ``dockerfile`` is given the context may
+            # be the repo root (e.g. so the image can bundle migrations/), so
+            # derive the project directory from the Dockerfile's location.
+            # Services without a pyproject.toml (nginx, etc.) fall through and
+            # are skipped by the check farther down.
+            build = config.ym["services"][proj]["build"]
+            if "dockerfile" in build:
+                projdir = os.path.dirname(
+                    os.path.join(build.get("context", "."), build["dockerfile"])
+                )
+            else:
+                projdir = build["context"]
             if os.path.isdir(projdir):
                 with pushd(projdir):
                     if os.path.isfile("build.py") and config.skip_pre is False:
@@ -422,37 +430,70 @@ def wheel(config):
                                     f.write(res.stderr.decode(stdout_err_encoding))
                                     f.write(res.stdout.decode(stdout_err_encoding))
                             sys.exit(1)
-                    if os.path.isfile("pyproject.toml"):
+                    if proj == "interactives":
+                        # interactives ships a JS release only (built by its
+                        # pre-build step above); no Python wheel is produced.
+                        status[proj] = "[blue]JS only[/blue]"
+                        lt.update(generate_wheel_table(status))
+                    elif os.path.isfile("pyproject.toml"):
                         status[proj] = "[grey62]building...[/grey62]"
                         lt.update(generate_wheel_table(status))
-                        toml_stat = os.stat("pyproject.toml")
-                        lock_stat = os.stat("poetry.lock")
-                        if toml_stat.st_mtime > lock_stat.st_mtime:
-                            res = subprocess.run(
-                                ["poetry", "--version"], capture_output=True
+                        with open("pyproject.toml") as f:
+                            backend = (
+                                toml.load(f)
+                                .get("build-system", {})
+                                .get("build-backend", "")
                             )
-                            # poetry 2.0 removed the --no-update flag (it is the default)
-                            lock_opts = ["poetry", "lock"]
-                            if "version 1" in res.stdout.decode(stdout_err_encoding):
-                                lock_opts.append("--no-update")
-
-                            res = subprocess.run(lock_opts, capture_output=True)
-                            if res.returncode != 0:
-                                status[proj] = (
-                                    f"[red]Fail[/red] probable dependency conflict see {projdir}/build.log"
+                        # During the poetry -> uv migration the repo may hold a
+                        # mix of projects. uv-based projects use the hatchling
+                        # backend and are built with `uv build`; legacy poetry
+                        # projects still use `poetry build-project`.
+                        if "hatchling" in backend:
+                            # uv reads pyproject directly to build the wheel; no
+                            # separate lock step is needed for the wheel's
+                            # dependency metadata. The wheel lands in ./dist,
+                            # where the service Dockerfile expects it.
+                            res = subprocess.run(
+                                ["uv", "build", "--wheel"], capture_output=True
+                            )
+                        else:
+                            if os.path.isfile("poetry.lock"):
+                                relock = (
+                                    os.stat("pyproject.toml").st_mtime
+                                    > os.stat("poetry.lock").st_mtime
                                 )
-                                lt.update(generate_wheel_table(status))
-                                if config.verbose:
-                                    console.print(
-                                        res.stderr.decode(stdout_err_encoding)
+                            else:
+                                relock = True
+                            if relock:
+                                ver = subprocess.run(
+                                    ["poetry", "--version"], capture_output=True
+                                )
+                                # poetry 2.0 removed the --no-update flag (it is the default)
+                                lock_opts = ["poetry", "lock"]
+                                if "version 1" in ver.stdout.decode(
+                                    stdout_err_encoding
+                                ):
+                                    lock_opts.append("--no-update")
+
+                                res = subprocess.run(lock_opts, capture_output=True)
+                                if res.returncode != 0:
+                                    status[proj] = (
+                                        f"[red]Fail[/red] probable dependency conflict see {projdir}/build.log"
                                     )
-                                else:
-                                    with open("build.log", "a") as f:
-                                        f.write(res.stderr.decode(stdout_err_encoding))
-                                sys.exit(1)
-                        res = subprocess.run(
-                            ["poetry", "build-project"], capture_output=True
-                        )
+                                    lt.update(generate_wheel_table(status))
+                                    if config.verbose:
+                                        console.print(
+                                            res.stderr.decode(stdout_err_encoding)
+                                        )
+                                    else:
+                                        with open("build.log", "a") as f:
+                                            f.write(
+                                                res.stderr.decode(stdout_err_encoding)
+                                            )
+                                    sys.exit(1)
+                            res = subprocess.run(
+                                ["poetry", "build-project"], capture_output=True
+                            )
                         if res.returncode == 0:
                             status[proj] = "[green]Yes[/green]"
                             lt.update(generate_wheel_table(status))
@@ -567,6 +608,9 @@ def image(config):
             status[service] = "[grey62]building...[/grey62]"
             lt.update(generate_table(status))
             # to use a different wheel without editing Dockerfile use --build-arg wheel="wheelname"
+            # Bake the release version into the images (Dockerfiles that declare
+            # the ``runestone_version`` ARG turn it into RUNESTONE_VERSION); it
+            # is ignored by the others.
             command_list = [
                 "docker",
                 "compose",
@@ -575,6 +619,8 @@ def image(config):
                 "--progress",
                 "plain",
                 "build",
+                "--build-arg",
+                f"runestone_version={config.version}",
                 "--builder",
                 "rn-builder",
                 service,
@@ -669,8 +715,10 @@ def push(config):
         )
         if update_version.lower() in ["y", "yes"]:
             new_version = input("Enter the new version number: ")
+            # uv version updates [project].version in the root pyproject.toml
+            # (the poetry equivalent was `poetry version <new>`).
             subprocess.run(
-                ["poetry", "version", new_version], capture_output=True, check=True
+                ["uv", "version", new_version], capture_output=True, check=True
             )
             console.out("Version updated, don't forget to commit the change.")
             # add a git tag for the new version
@@ -798,8 +846,11 @@ def restart(config):
             "compose",
             "-f",
             "docker-compose.yml",
-            "stop",
         ]
+        # check for docker-compose.override.yml and add it to the command if it exists
+        if os.path.isfile("docker-compose.override.yml"):
+            command_list.extend(["-f", "docker-compose.override.yml"])
+        command_list.extend(["down"])
         ret1 = subprocess.run(
             command_list,
             capture_output=True,
@@ -816,7 +867,7 @@ def restart(config):
                 "compose",
                 "-f",
                 "docker-compose.yml",
-                "stop",
+                "down",
                 service,
             ]
             console.print(f"Restarting the {service} service...", style="bold")
@@ -956,7 +1007,45 @@ def test(config):
             console.print(ret.stderr.decode(stdout_err_encoding))
         exit(1)
 
+    _run_vitest_suite(ASSIGNMENT_BUILDER_DIR, "assignment_builder")
+    _run_vitest_suite(INTERACTIVES_DIR, "interactives")
+
     console.print("All checks passed", style="green")
+
+
+# The React assignment builder and the Runestone interactive components each
+# have their own vitest suite. Neither is covered by pytest, so run them here
+# too -- a broken build surfaces at build time rather than after deploy.
+ASSIGNMENT_BUILDER_DIR = Path("bases/rsptx/assignment_server_api/assignment_builder")
+INTERACTIVES_DIR = Path("bases/rsptx/interactives")
+
+
+def _run_vitest_suite(directory: Path, label: str):
+    """Run one vitest suite, if its dependencies are installed."""
+    if not directory.exists():
+        return
+
+    if not (directory / "node_modules").exists():
+        console.print(
+            f"Skipping {label} tests: no node_modules in {directory}. "
+            "Run `npm install` there to enable them.",
+            style="bold yellow",
+        )
+        return
+
+    console.print(f"Running vitest in {label}...", style="bold")
+    ret = subprocess.run(
+        ["npx", "vitest", "run", "--coverage.enabled=false"],
+        cwd=directory,
+        capture_output=True,
+    )
+    if ret.returncode != 0:
+        console.print(f"{label} tests failed", style="bold red")
+        if ret.stdout:
+            console.print(ret.stdout.decode(stdout_err_encoding))
+        if ret.stderr:
+            console.print(ret.stderr.decode(stdout_err_encoding))
+        exit(1)
 
 
 # Bake
@@ -982,6 +1071,10 @@ def bake(ctx, config, version):
 
     ctx.invoke(test)
     ctx.invoke(wheel)
+    # Bake targets are named after images, not services: several services
+    # share one image (preflight runs rs-book, dash_worker runs rs-dash), so
+    # bake each image once.
+    baked = set()
     for service in config.ym["services"]:
         if service == "nginx_dstart_dev":
             continue
@@ -990,15 +1083,23 @@ def bake(ctx, config, version):
         image = config.ym["services"][service]["image"]
         if "ghcr.io" not in image:
             continue
+        repo = image.split(":")[0]
+        if repo in baked:
+            continue
+        baked.add(repo)
         console.print(f"Baking {image}...")
         command_list = [
             "docker",
             "buildx",
             "bake",
             "--push",
+            # Also load the images into the local Docker image store.  The
+            # targets are multi-platform, so this needs Docker's containerd
+            # image store; the classic store rejects manifest lists.
+            "--load",
             "--file",
             "docker-bake.hcl",
-            f"rs-{service}",
+            repo.rsplit("/", 1)[-1],
         ]
         ret = subprocess.run(
             command_list,

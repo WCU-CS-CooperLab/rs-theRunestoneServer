@@ -1,6 +1,10 @@
-import { Dialog } from "primereact/dialog";
-import React from "react";
+import { Modal, Stack, Switch, Text } from "@mantine/core";
+import React, { useId } from "react";
 
+import { Icon } from "@/components/ui/Icon";
+
+import styles from "../Grader.module.css";
+import { useGraderPrefs } from "../hooks/useGraderPrefs";
 import { Platform } from "../hooks/usePlatform";
 
 interface Props {
@@ -31,7 +35,7 @@ const SECTIONS: Array<{ title: string; rows: Row[] }> = [
     rows: [
       { keys: ["G"], label: "Focus grade input" },
       { keys: ["C"], label: "Focus comment box" },
-      { keys: ["H"], label: "Toggle 'hide graded' filter" }
+      { keys: ["H"], label: "Toggle 'hide full credit' filter" }
     ]
   },
   {
@@ -41,104 +45,74 @@ const SECTIONS: Array<{ title: string; rows: Row[] }> = [
 ];
 
 const Kbd: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <kbd
-    style={{
-      display: "inline-block",
-      minWidth: "1.6rem",
-      padding: "0.1rem 0.45rem",
-      borderRadius: 6,
-      border: "1px solid #cbd5e1",
-      background: "linear-gradient(180deg, #ffffff, #f1f5f9)",
-      fontSize: 12,
-      fontWeight: 700,
-      fontFamily: "ui-monospace, SFMono-Regular, monospace",
-      color: "#0f172a",
-      textAlign: "center",
-      boxShadow: "inset 0 -1px 0 #cbd5e1"
-    }}
-  >
-    {children}
-  </kbd>
+  <kbd className={styles.kbd}>{children}</kbd>
 );
 
 export const ShortcutsHelpDialog: React.FC<Props> = ({ visible, onHide }) => {
+  const { prefs, updatePrefs } = useGraderPrefs();
+  const shortcutsHelpId = useId();
+
   return (
-    <Dialog
-      visible={visible}
-      onHide={onHide}
-      header={
-        <span>
-          <i className="pi pi-bolt" style={{ color: "#6366f1", marginRight: 8 }} />
+    <Modal
+      opened={visible}
+      onClose={onHide}
+      title={
+        <span className={styles.dialogTitleRow}>
+          <Icon name="bolt" className={styles.dialogHeaderIcon} />
           Keyboard shortcuts
         </span>
       }
-      style={{ width: "min(560px, 95vw)" }}
-      draggable={false}
-      modal
+      size="min(560px, 95vw)"
+      centered
+      closeButtonProps={{ "aria-label": "Close keyboard shortcuts" }}
     >
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div className={styles.dialogStack}>
+        {/* WCAG 2.1.4: a shortcut that is one character must be possible to
+            turn off. This dialog is reachable without them, by its button. */}
+        {/* The help text sits outside the Switch: Mantine puts its own description
+            inside the label, which would make the whole sentence the switch's name. */}
+        <Stack gap={4}>
+          <Switch
+            checked={prefs.singleKeyShortcuts}
+            onChange={(e) => updatePrefs({ singleKeyShortcuts: e.currentTarget.checked })}
+            label="Single-key shortcuts"
+            aria-describedby={shortcutsHelpId}
+          />
+          <Text id={shortcutsHelpId} size="sm" c="dimmed">
+            Whether to enable letter keys and ?. Turn them off if you use speech input or press them
+            by accident. Arrow keys are always enabled.
+          </Text>
+        </Stack>
         {SECTIONS.map((s) => (
           <div key={s.title}>
-            <h4
-              style={{
-                margin: "0 0 0.4rem 0",
-                fontSize: 13,
-                color: "#3730a3",
-                textTransform: "uppercase",
-                letterSpacing: 0.04
-              }}
-            >
-              {s.title}
-            </h4>
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
-              <tbody>
-                {s.rows.map((r, i) => (
-                  <tr key={i} style={{ borderTop: "1px solid #f1f5f9" }}>
-                    <td style={{ padding: "0.4rem 0.2rem" }}>
-                      {r.keys.map((k, j) => (
-                        <React.Fragment key={j}>
-                          {k === "–" ? (
-                            <span style={{ margin: "0 4px", color: "#94a3b8" }}>–</span>
-                          ) : (
-                            <Kbd>{k}</Kbd>
-                          )}
-                          {j < r.keys.length - 1 && k !== "–" && r.keys[j + 1] !== "–" && (
-                            <span style={{ margin: "0 6px", color: "#94a3b8" }}>+</span>
-                          )}
-                        </React.Fragment>
-                      ))}
-                    </td>
-                    <td
-                      style={{
-                        padding: "0.4rem 0.2rem",
-                        color: "#475569",
-                        textAlign: "right"
-                      }}
-                    >
-                      {r.label}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <h3 className={styles.sectionLabel}>{s.title}</h3>
+            <dl className={styles.shortcutList}>
+              {s.rows.map((r, i) => (
+                <div key={i} className={styles.shortcutRow}>
+                  <dt>
+                    {r.keys.map((k, j) => (
+                      <React.Fragment key={j}>
+                        {k === "–" ? <span className={styles.kbdSep}>–</span> : <Kbd>{k}</Kbd>}
+                        {j < r.keys.length - 1 && k !== "–" && r.keys[j + 1] !== "–" && (
+                          <span className={styles.kbdSep}>+</span>
+                        )}
+                      </React.Fragment>
+                    ))}
+                  </dt>
+                  <dd className={styles.shortcutDesc}>{r.label}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
         ))}
-        <div
-          style={{
-            fontSize: 11,
-            color: "#94a3b8",
-            borderTop: "1px solid #e2e8f0",
-            paddingTop: 8
-          }}
-        >
-          Letter shortcuts are ignored while a text field has focus — finish typing
-          first, or click outside the field to leave it.
+        <div className={styles.dialogFootnote}>
+          Grader shortcuts are ignored while a form control, menu, link, or list option has focus.
+          Move focus back to the page to use them.
           <br />
-          Tip: enable <strong>Auto-advance after save</strong> in the grade panel to
-          jump to the next ungraded student automatically. You can always undo from
-          the toast that appears.
+          Tip: enable <strong>Auto-advance after save</strong> in the grade panel to jump to the
+          next ungraded student automatically. You can always undo from the toast that appears.
         </div>
       </div>
-    </Dialog>
+    </Modal>
   );
 };

@@ -1,6 +1,37 @@
-import { MenuItem } from "primereact/menuitem";
+import { PrimeIconName } from "@components/ui/Icon";
 
 import { isEmptyObject } from "@/utils/object";
+
+export interface NavItem {
+  label?: string;
+  icon?: PrimeIconName;
+  href?: string;
+  onClick?: () => void;
+  items?: NavItem[];
+  visible?: boolean;
+  separator?: boolean;
+  activePrefixes?: string[];
+  disabled?: boolean;
+}
+
+export interface CourseSwitcherOptions {
+  courses: Array<{ course_name: string; is_current: boolean }>;
+  onSwitch: (courseName: string) => void;
+  isSwitching?: boolean;
+}
+
+export const isNavItemActive = (item: NavItem, pathname: string): boolean =>
+  !!item.activePrefixes?.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+
+export const getCourseSwitchDestination = (pathname: string): string => {
+  const isGraderRoute =
+    pathname === "/grader" ||
+    pathname.startsWith("/grader/") ||
+    pathname === "/gradebook" ||
+    pathname.startsWith("/gradebook/");
+
+  return isGraderRoute ? "/assignment/instructor/grader" : "/assignment/instructor/builder";
+};
 
 const defaultEBookConfig: EBookConfig = {
   isInstructor: true,
@@ -15,7 +46,12 @@ const createNavigateToPath = (navigate?: (path: string) => void) => (path: strin
     return;
   }
 
-  if (path.startsWith("/runestone") || path.startsWith("/ns") || path.startsWith("/assignment") || path.startsWith("/admin")) {
+  if (
+    path.startsWith("/runestone") ||
+    path.startsWith("/ns") ||
+    path.startsWith("/assignment") ||
+    path.startsWith("/admin")
+  ) {
     window.location.href = path;
     return;
   }
@@ -29,141 +65,184 @@ const createNavigateToPath = (navigate?: (path: string) => void) => (path: strin
   }
 };
 
-export const buildNavBar = (eBookConfig: EBookConfig, navigate?: (path: string) => void) => {
+export const buildNavBar = (
+  eBookConfig: EBookConfig,
+  navigate?: (path: string) => void,
+  courseSwitcher?: CourseSwitcherOptions
+) => {
   const { isInstructor, course, username } = isEmptyObject(eBookConfig)
     ? defaultEBookConfig
     : eBookConfig;
 
   const navigateToPath = createNavigateToPath(navigate);
 
-  const items: Array<MenuItem> = [
+  const courseItems: NavItem[] = courseSwitcher
+    ? courseSwitcher.courses.map((availableCourse) => ({
+        label: availableCourse.course_name,
+        icon: availableCourse.is_current ? "check" : undefined,
+        onClick: availableCourse.is_current
+          ? undefined
+          : () => courseSwitcher.onSwitch(availableCourse.course_name),
+        disabled: availableCourse.is_current || courseSwitcher.isSwitching
+      }))
+    : [];
+
+  if (courseItems.length === 0) {
+    courseItems.unshift({ label: course || "Current course", icon: "check", disabled: true });
+  }
+
+  const items: Array<NavItem> = [
     {
-      label: "Home",
-      icon: "pi pi-home",
-      command: () => navigateToPath("/runestone/default/index")
+      label: `Course: ${course || "Course"}`,
+      icon: "book",
+      items: courseItems
     },
     {
       label: `Back to ${course || "Course"}`,
-      command: () => navigateToPath("/ns/books/published/" + course + "/index.html")
+      href: `/ns/books/published/${course}/index.html`,
+      onClick: () => navigateToPath("/ns/books/published/" + course + "/index.html")
     },
     {
       label: "Dashboard",
-      icon: "pi pi-cog",
-      command: () => navigateToPath("/admin/instructor/menu")
+      icon: "cog",
+      href: "/admin/instructor/menu",
+      onClick: () => navigateToPath("/admin/instructor/menu"),
+      visible: isInstructor === true
     },
-    // {
-    //   label: "Grader",
-    //   icon: "pi pi-gauge",
-    //   command: () => navigateToPath("grader")
-    // },
     {
       label: "Grader",
-      icon: "pi pi-check-square",
-      command: () => navigateToPath("grader")
+      icon: "check-square",
+      href: "/assignment/instructor/grader",
+      onClick: () => navigateToPath("grader"),
+      activePrefixes: ["/grader"]
     },
     {
       label: "Assignment Builder",
-      icon: "pi pi-file-edit",
-      command: () => navigateToPath("builder")
+      icon: "file-edit",
+      href: "/assignment/instructor/builder",
+      onClick: () => navigateToPath("builder"),
+      activePrefixes: ["/builder", "/"],
+      visible: isInstructor === true
     },
     {
       label: "User",
-      icon: "pi pi-user",
+      icon: "user",
       items: [
         {
           label: `Welcome ${username || "User"}`,
-          icon: "pi pi-bolt"
+          icon: "bolt"
         },
         {
-          label: "Course Home",
-          icon: "pi pi-home",
-          command: () => navigateToPath("/ns/course/index")
+          label: "Course home",
+          icon: "home",
+          href: "/ns/course/index",
+          onClick: () => navigateToPath("/ns/course/index")
         },
         {
           label: "Assignments",
-          icon: "pi pi-pencil",
-          command: () => navigateToPath("/assignment/student/chooseAssignment")
+          icon: "pencil",
+          href: "/assignment/student/chooseAssignment",
+          onClick: () => navigateToPath("/assignment/student/chooseAssignment")
         },
         {
           label: "Practice",
-          icon: "pi pi-palette",
-          command: () => navigateToPath("/runestone/assignments/practice")
+          icon: "palette",
+          href: "/runestone/assignments/practice",
+          onClick: () => navigateToPath("/runestone/assignments/practice")
         },
         {
-          label: "Peer Instruction (Instructor)",
-          command: () => navigateToPath("/runestone/peer/instructor.html"),
+          label: "Peer instruction (instructor)",
+          href: "/assignment/peer/instructor",
+          onClick: () => navigateToPath("/assignment/peer/instructor"),
           visible: isInstructor
         },
         {
-          label: "Peer Instruction (Student)",
-          command: () => navigateToPath("/runestone/peer/student.html")
+          label: "Peer instruction (student)",
+          href: "/assignment/peer/student",
+          onClick: () => navigateToPath("/assignment/peer/student")
         },
         {
           separator: true
         },
         {
-          label: "Change Course",
-          command: () => navigateToPath("/runestone/default/courses")
+          label: "Change course",
+          href: "/admin/auth/my_courses",
+          onClick: () => navigateToPath("/admin/auth/my_courses")
         },
         {
           separator: true
         },
         {
-          label: "Instructors Dashboard",
-          command: () => navigateToPath("/admin/instructor/menu")
+          label: "Instructor's dashboard",
+          href: "/admin/instructor/menu",
+          onClick: () => navigateToPath("/admin/instructor/menu")
         },
         {
           label: "Accommodations",
-          icon: "pi pi-ban",
-          command: () => navigateToPath("except")
+          icon: "ban",
+          href: "/assignment/instructor/except",
+          onClick: () => navigateToPath("except")
         },
         {
-          label: "Progress Page",
-          command: () => navigateToPath("/runestone/dashboard/studentreport")
+          label: "Progress page",
+          href: "/assignment/student/studentreport",
+          onClick: () => navigateToPath("/assignment/student/studentreport")
         },
         {
           separator: true
         },
         {
-          label: "Edit Profile",
-          command: () => navigateToPath("/runestone/default/user/profile")
+          label: "Edit profile",
+          href: "/admin/auth/profile",
+          onClick: () => navigateToPath("/admin/auth/profile")
         },
         {
-          label: "Change Password",
-          command: () => navigateToPath("/runestone/default/user/change_password")
+          label: "Change password",
+          href: "/runestone/default/user/change_password",
+          onClick: () => navigateToPath("/runestone/default/user/change_password")
         },
         {
           label: "Logout",
-          command: () => navigateToPath("/runestone/default/user/logout")
+          onClick: () => navigateToPath("/admin/auth/logout")
         }
       ]
     },
     {
       label: "Help",
-      icon: "pi pi-question-circle",
+      icon: "question-circle",
       items: [
         {
-          label: "Instructors Guide",
-          icon: "pi pi-book",
-          command: () => navigateToPath("https://guide.runestone.academy/")
+          label: "Instructor's guide",
+          icon: "book",
+          href: "https://guide.runestone.academy/",
+          onClick: () => navigateToPath("https://guide.runestone.academy/")
         },
         {
-          label: "Video Tutorials",
-          icon: "pi pi-video",
-          command: () =>
+          label: "Video tutorials",
+          icon: "video",
+          href: "https://www.youtube.com/playlist?list=PLnjfglXW2QQRG6NRsg5mq8V99MM_3j_ZU",
+          onClick: () =>
             navigateToPath(
               "https://www.youtube.com/playlist?list=PLnjfglXW2QQRG6NRsg5mq8V99MM_3j_ZU"
             )
         },
         {
-          label: "Contact Us",
-          icon: "pi pi-envelope",
-          command: () => navigateToPath("https://github.com/RunestoneInteractive/rs/issues")
+          label: "Contact us",
+          icon: "envelope",
+          href: "https://github.com/RunestoneInteractive/rs/issues",
+          onClick: () => navigateToPath("https://github.com/RunestoneInteractive/rs/issues")
         },
         {
           label: "Join our Discord",
-          icon: "pi pi-discord",
-          command: () => navigateToPath("https://discord.gg/f3Qmbk9P3U")
+          icon: "discord",
+          href: "https://discord.gg/f3Qmbk9P3U",
+          onClick: () => navigateToPath("https://discord.gg/f3Qmbk9P3U")
+        },
+        {
+          label: "Our Library",
+          icon: "book",
+          href: "/ns/books/index",
+          onClick: () => navigateToPath("/ns/books/index")
         }
       ]
     }

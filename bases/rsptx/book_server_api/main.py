@@ -28,6 +28,7 @@ Detailed Module Description
 ---------------------------
 
 """
+
 #
 # Imports
 # =======
@@ -35,6 +36,7 @@ Detailed Module Description
 #
 # Standard library
 # ----------------
+import asyncio
 from contextlib import asynccontextmanager
 import os
 import pathlib
@@ -49,6 +51,7 @@ from fastapi.staticfiles import StaticFiles
 from rsptx.logging import rslogger
 from rsptx.configuration import settings
 from rsptx.db.async_session import term_models
+from rsptx.db.pool_monitor import start_pool_monitor
 
 try:
     from rsptx.lp_sim_builder.feedback import init_graders
@@ -70,7 +73,10 @@ from .routers import course
 from .routers import rslogging
 from .routers import rsproxy
 from .routers import discuss
+from .routers import eipe
+from .telemetry import telemetry_loop
 from rsptx.auth.session import auth_manager
+from rsptx.auth.csrf import add_csrf_protection
 from rsptx.exceptions.core import add_exception_handlers
 from rsptx.templates import template_folder
 
@@ -90,9 +96,21 @@ async def lifespan(app: FastAPI):
     # Load the ML model
     rslogger.info("Book Server is Starting Up")
     init_graders()
+    # Start the anonymous, opt-out usage telemetry background task.
+    telemetry_task = asyncio.create_task(telemetry_loop())
+    # Watch the connection pools and the event loop; see rsptx.db.pool_monitor.
+    pool_monitor_task = start_pool_monitor()
+    # Keep the compiled-page cache on disk under its size budget.
+    prune_task = asyncio.create_task(books.prune_bytecode_cache_loop())
     yield
     # Clean up the ML models and release the resources
     rslogger.info("Book Server is Shutting Down")
+    telemetry_task.cancel()
+    if pool_monitor_task:
+        pool_monitor_task.cancel()
+    prune_task.cancel()
+    # Release the pooled connections to jobe / the tracer / image hosts.
+    await rsproxy.close_clients()
     await term_models()
 
 
@@ -117,6 +135,7 @@ app.include_router(assessment.router)
 app.include_router(auth.router)
 app.include_router(discuss.router)
 app.include_router(coach.router)
+app.include_router(eipe.router)
 app.include_router(course.router)
 app.include_router(rsproxy.router)
 
@@ -135,3 +154,4 @@ app.mount(
 
 
 add_exception_handlers(app)
+add_csrf_protection(app)
