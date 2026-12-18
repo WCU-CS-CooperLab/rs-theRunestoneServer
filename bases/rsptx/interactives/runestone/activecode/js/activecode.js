@@ -18,6 +18,9 @@ import "./activecode-i18n.sr-Cyrl.js";
 import { ACEditor } from "./ac_editor.js";
 import { languageExtension } from "./ac_languages.js";
 import "./../css/activecode.less";
+import { registerPyretMode } from "./codemirror_pyret-mode.js";
+
+
 
 // for CodeTailor
 import { renderRunestoneComponent } from "../../common/js/renderComponent.js";
