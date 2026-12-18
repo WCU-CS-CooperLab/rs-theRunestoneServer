@@ -18,15 +18,6 @@ import "./activecode-i18n.sr-Cyrl.js";
 import { ACEditor } from "./ac_editor.js";
 import { languageExtension } from "./ac_languages.js";
 import "./../css/activecode.less";
-import "codemirror/lib/codemirror.css";
-import "./../css/codemirror-dark.less";
-import "codemirror/addon/comment/comment.js";
-import "codemirror/addon/hint/show-hint.js";
-import "codemirror/addon/hint/show-hint.css";
-import "codemirror/addon/hint/sql-hint.js";
-import "codemirror/addon/hint/anyword-hint.js";
-import "codemirror/addon/edit/matchbrackets.js";
-import { registerGDScriptMode } from "./codemirror_gdscript-mode.js";
 import { registerPyretMode } from "./codemirror_pyret-mode.js";
 
 
